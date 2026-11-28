@@ -102,6 +102,13 @@ Item {
   property int gapLeft: 0
   // How far from its screen's left edge the windows begin by the rail.
   readonly property int railEdge: railWidth + gapLeft
+  // Whether the rail is hidden (`toggleRail`): the windows then reach the
+  // screen's edge, while the logo stays on the bar and expanding still shows
+  // the whole sidebar. Kept across restarts by a file in the state folder.
+  property bool railHidden: false
+  // The room the rail takes beside the windows: its width, or none.
+  readonly property int railRoom: railHidden ? 0 : railWidth
+  readonly property string railHiddenFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy-spaces/rail-hidden"
   // How much of it the windows leave uncovered on its screen, from the rail's
   // width to its whole width, on the curve Hyprland slides them on, starting
   // as they start. It is worked out from the clock each frame, rather than by
@@ -110,13 +117,13 @@ Item {
   // the screen a frame after, so the bar is told where they will be by then.
   // Measured on a recording, the bar lagged the windows by one frame of the
   // screen, either way.
-  property real uncovered: railWidth
+  property real uncovered: railRoom
   // How much of it to draw: never less than the windows uncover, so no gap
   // opens between its edge and theirs. Ahead of them as they uncover more,
   // and behind them, under them, as they cover it again.
-  property real revealed: railWidth
-  readonly property real slideTo: opened ? panelWidth : railWidth
-  property real slideFrom: railWidth
+  property real revealed: railRoom
+  readonly property real slideTo: opened ? panelWidth : railRoom
+  property real slideFrom: railRoom
   property double slideStart: 0
   // With no windows to move, nothing to keep up with but itself, so the bar
   // and the sidebar keep to each other frame for frame.
@@ -185,6 +192,20 @@ Item {
   function toggleSidebar(screen) {
     if (root.opened) root.hide()
     else root.show(screen)
+  }
+
+  // Hides the rail, or shows it again.
+  function toggleRail() {
+    root.railHidden = !root.railHidden
+    root.leading = root.windowsToMove()
+    Quickshell.execDetached(["sh", "-c", root.railHidden
+      ? "mkdir -p \"${1%/*}\" && : > \"$1\""
+      : "rm -f -- \"$1\"", "sh", root.railHiddenFile])
+  }
+  Process {
+    running: true
+    command: ["test", "-e", root.railHiddenFile]
+    onExited: function(code) { if (code === 0) root.railHidden = true }
   }
 
   // Takes the keyboard to search the list, showing the sidebar for it if it
@@ -387,7 +408,7 @@ Item {
       anchors { left: true; top: true; bottom: true }
       implicitWidth: 1
       exclusionMode: ExclusionMode.Normal
-      exclusiveZone: expanded ? root.panelWidth : root.railWidth
+      exclusiveZone: expanded ? root.panelWidth : root.railRoom
       mask: Region {}
       color: "transparent"
       WlrLayershell.namespace: "omarchy-spaces-sidebar-room"

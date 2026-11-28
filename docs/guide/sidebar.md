@@ -6,6 +6,8 @@ The spaces have their own column down the left of the screen. The active space's
 
 Collapsed, the column is a rail of badges, one per space: two letters for its name, in a colour from the theme that stays with the name. The space you're in is outlined. A dot on a badge is an [agent's status](agent-status.md).
 
+A key bound to `spaces.toggle_rail()` hides the rail, so your windows reach the screen's edge, and shows it again. The logo stays on the bar, and expanding the sidebar still shows all of it. It stays hidden across restarts.
+
 ## The sidebar
 
 Click the logo above the rail, or press a key bound to `spaces.toggle_sidebar()`, to expand it and see each space's name. Your windows and the bar's tabs slide aside to reveal it, and the keyboard stays with your windows. A key bound to `spaces.find_space()` searches it, expanding it first if it's collapsed. See [Keys](keys.md).

@@ -25,7 +25,8 @@ Item {
   readonly property real shown: {
     if (!root.sidebar) return 0
     var here = !!root.sidebar.screen && root.sidebar.screen.name === root.screenName
-    return here ? root.sidebar.revealed : root.sidebar.railWidth
+    // At least the logo's column, which stays with the rail hidden.
+    return here ? Math.max(root.sidebar.revealed, root.sidebar.railWidth) : root.sidebar.railWidth
   }
   readonly property real highlightWidth: Math.max(root.cell, root.shown - root.inset * 2)
   // How much the title and the toggle show, as the list's text

@@ -26,6 +26,12 @@ Item {
     if (service) service.toggleSidebar()
   }
 
+  // Hide the rail, so the windows reach the screen's edge, or show it again.
+  // Called through `omarchy-shell shell call com.t4t5.spaces toggleRail`.
+  function toggleRail(arg) {
+    if (service) service.toggleRail()
+  }
+
   // Rename the space you are in, typing over its name in the sidebar.
   // Called through `omarchy-shell shell call
   // com.t4t5.spaces renameSpace`.

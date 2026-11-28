@@ -111,7 +111,8 @@ BarWidget {
   readonly property real edge: {
     if (!root.parts) return 0
     var here = !!root.sidebar.screen && root.sidebar.screen.name === root.screenName
-    return here ? root.sidebar.edge : root.sidebar.railEdge
+    // Never over the logo's column, which stays with the rail hidden.
+    return here ? Math.max(root.sidebar.edge, root.sidebar.railEdge) : root.sidebar.railEdge
   }
   onPartsChanged: root.placeLater()
 

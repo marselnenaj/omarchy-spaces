@@ -454,6 +454,7 @@ end
 
 local M = {
   toggle_sidebar = shell_call("toggleSidebar"),
+  toggle_rail = shell_call("toggleRail"),
   find_space = find_space,
 
   new_space = run("new"),
