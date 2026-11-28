@@ -36,12 +36,13 @@ use crate::browser::Browsers;
 use crate::config::Config;
 use crate::hypr::Hypr;
 use crate::live;
+use crate::name::HOME;
 use crate::paths;
 use crate::restore;
 use crate::session;
 use crate::spaces::Store;
 use crate::state::Last;
-use crate::{events, kitty, sound, status, terminal, view};
+use crate::{events, follow, kitty, sound, status, terminal, view};
 
 /// How often the active space's terminals' shells are read.
 const FAST: Duration = Duration::from_millis(200);
@@ -111,6 +112,8 @@ pub fn watch(sounds: bool) -> Result<()> {
     // without it, and without it when another watch already serves them,
     // retrying on the slow tick so an overlapping restart takes over cleanly.
     let mut hub = serve_hub();
+    // Terminals opened since, to follow their folder to a space.
+    let mut newcomers = follow::Newcomers::default();
 
     loop {
         let now = Instant::now();
@@ -272,6 +275,9 @@ pub fn watch(sounds: bool) -> Result<()> {
         );
         // Unlocked before printing, which waits for the reader.
         drop(store);
+        if let Some(config) = config.as_ref().filter(|c| c.terminals.follow_folder) {
+            follow_folders(config, &snapshot, &rows, &shells, &mut newcomers);
+        }
         if let Some(saver) = &mut saver
             && let Err(e) = saver.update(session, Instant::now())
         {
@@ -333,6 +339,65 @@ pub fn watch(sounds: bool) -> Result<()> {
             again_at = Some(now + SETTLE);
         } else if again || changed != Change::Nothing {
             read_all = true;
+        }
+    }
+}
+
+/// Sends each terminal opened in `home` since the watch started to the space
+/// its folder is for, once its shell says where it is, without following it
+/// (`[terminals] follow_folder`).
+fn follow_folders(
+    config: &Config,
+    snapshot: &live::Snapshot,
+    rows: &[live::Row],
+    shells: &HashMap<String, (terminal::Place, Option<terminal::Shell>)>,
+    newcomers: &mut follow::Newcomers,
+) {
+    let now = Instant::now();
+    newcomers.see(
+        snapshot.space_windows.iter().map(|w| w.address.as_str()),
+        now,
+    );
+    let targets: Vec<follow::Target> = rows
+        .iter()
+        .filter(|row| row.id != HOME)
+        .map(|row| follow::Target {
+            id: &row.id,
+            label: &row.label,
+            folder: row.folder.as_ref().map(|folder| folder.path()),
+        })
+        .collect();
+    let waiting: Vec<String> = newcomers.waiting().map(String::from).collect();
+    for address in waiting {
+        let window = snapshot.space_windows.iter().find(|w| w.address == address);
+        let decision = match window {
+            // Opened in a space: it's where you wanted it.
+            Some(window) if window.space != HOME => follow::Decision::Stay,
+            Some(window) => match shells
+                .get(&window.address)
+                .and_then(|(_, shell)| shell.as_ref())
+            {
+                Some(shell) => {
+                    follow::space_for(shell.folder.path(), &targets, &config.terminals.folders)
+                        .map_or(follow::Decision::Stay, follow::Decision::Move)
+                }
+                None => follow::Decision::Wait,
+            },
+            None => follow::Decision::Stay,
+        };
+        if let follow::Decision::Move(id) = newcomers.settle(&address, decision, now) {
+            // As its own command, which takes the locks moving a window needs.
+            let Ok(space) = std::env::current_exe() else {
+                continue;
+            };
+            std::thread::spawn(move || {
+                let sent = std::process::Command::new(space)
+                    .args(["window", "send", &id, "--silent", "--window", &address])
+                    .status();
+                if let Err(e) = sent {
+                    eprintln!("space: warning: can't move {address} to {id}: {e}");
+                }
+            });
         }
     }
 }

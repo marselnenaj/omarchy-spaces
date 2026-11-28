@@ -23,6 +23,8 @@ pub struct Config {
     pub restore: Restore,
     /// The sounds when an agent needs you (`sound.rs`).
     pub sounds: Sounds,
+    /// What happens to terminals you open (`follow.rs`).
+    pub terminals: Terminals,
     #[serde(flatten)]
     unknown: Unknown,
 }
@@ -67,6 +69,20 @@ pub struct Sounds {
     unknown: Unknown,
 }
 
+/// `[terminals]`: whether a terminal you open in `home` goes to the space its
+/// folder is for.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Terminals {
+    /// Whether a terminal opened in `home`, in a space's folder, moves there.
+    pub follow_folder: bool,
+    /// More folders for spaces: a folder, `~` for your home folder and `*`
+    /// for any part of a name, to the space's name or id.
+    pub folders: BTreeMap<String, String>,
+    #[serde(flatten)]
+    unknown: Unknown,
+}
+
 impl Config {
     /// Reads the config file, or the defaults when there is none.
     pub fn load() -> Result<Self> {
@@ -106,6 +122,7 @@ impl Config {
             ("", &self.unknown),
             ("restore.", &self.restore.unknown),
             ("sounds.", &self.sounds.unknown),
+            ("terminals.", &self.terminals.unknown),
         ]
         .into_iter()
         .flat_map(|(table, unknown)| unknown.keys().map(move |key| format!("{table}{key}")))
@@ -152,6 +169,25 @@ mod tests {
         assert!(sounds.enabled);
         assert_eq!(sounds.done.as_deref(), Some("~/ding.oga"));
         assert_eq!(sounds.waiting, None);
+    }
+
+    #[test]
+    fn reads_terminals() {
+        let terminals = read("").unwrap().terminals;
+        assert!(
+            !terminals.follow_folder,
+            "terminals stay where you open them unless you ask"
+        );
+        let terminals = read(
+            "[terminals]\nfollow_folder = true\nfolders = { \"~/Work/bogen*\" = \"Bogen\" }\n",
+        )
+        .unwrap()
+        .terminals;
+        assert!(terminals.follow_folder);
+        assert_eq!(
+            terminals.folders.get("~/Work/bogen*").map(String::as_str),
+            Some("Bogen")
+        );
     }
 
     #[test]

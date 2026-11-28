@@ -12,6 +12,20 @@ A **space** holds one piece of work. Each space has its own **tabs**, and each t
 
 **Closing.** A space lasts as long as its windows. Close the last one, however it goes (`super+w`, `exit`, the app quitting), and the space ends, taking you back to the space you were in before. To close all of its windows at once, right-click it. Each app is asked to close, as `super+w` does, so it can still stop to save.
 
+## Terminals that follow their folder
+
+With `follow_folder = true` under `[terminals]` in the [config](configuration.md), a terminal you open in `home` goes to the space its folder is for, as soon as its shell says where it is, and you stay where you are. That's handy when a script or an agent opens terminals for you.
+
+A space is for its own folder, and for any folder you give it under `folders`: a folder, with `~` for your home folder and `*` for any part of a name, to the space's name or id. A folder inside one counts too, and the folder that says the most wins. Your home folder says nothing, so a terminal there stays.
+
+```toml
+[terminals]
+follow_folder = true
+folders = { "~/work/site-*" = "Site", "~/notes" = "Notes" }
+```
+
+Only terminals opened in `home` move: one you open in a space is where you wanted it. Windows that were there before `space watch` started stay too.
+
 ## Tabs
 
 **Opening.** Click `+` after the tabs. The tab opens with a terminal in the space's folder; in `home`, it opens empty.

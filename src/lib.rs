@@ -10,6 +10,7 @@ pub mod config;
 pub mod context;
 pub mod events;
 pub mod folder;
+pub mod follow;
 pub mod hypr;
 pub mod kitty;
 pub mod launch;

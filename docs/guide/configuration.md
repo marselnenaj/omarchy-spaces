@@ -12,11 +12,15 @@ browsers = true   # with your browser's windows; false also stops saving the pag
 enabled = false   # play a sound when an agent starts waiting for you, or finishes while you aren't looking
 # done = "~/ding.oga"      # your own sounds, in place of the ones it comes with;
 # waiting = "~/dong.oga"   # a relative path is from the config's folder
+
+[terminals]
+follow_folder = false   # a terminal you open in home, in a space's folder, goes to that space
+# folders = { "~/work/site-*" = "Site", "~/notes" = "Notes" }   # more folders for spaces, by name
 ```
 
 Changes count at once. A setting Spaces doesn't know gets a warning, and the others still count.
 
-See [Restoring your spaces](restore.md) and [Agent status](agent-status.md) for what these do.
+See [Restoring your spaces](restore.md) and [Agent status](agent-status.md) for what these do, and [Spaces and tabs](spaces-and-tabs.md#terminals-that-follow-their-folder) for `[terminals]`.
 
 ## Terminal
 

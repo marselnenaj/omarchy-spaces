@@ -70,6 +70,10 @@ browsers = true   # reopen browser windows
 enabled = false   # chime when an agent finishes or waits for input
 # done = "~/ding.oga"
 # waiting = "~/dong.oga"
+
+[terminals]
+follow_folder = false   # move a terminal opened in home to the space its folder is for
+# folders = { "~/work/site-*" = "Site" }   # extra folders per space (by name or id)
 ```
 
 ## Keybindings (`~/.config/hypr/bindings.lua`)
