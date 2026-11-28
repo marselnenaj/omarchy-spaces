@@ -20,13 +20,13 @@ const GHOSTTY: &str = "ghostty --gtk-single-instance=false --quit-after-last-win
 const GHOSTTY_ENTRY: &str = "com.mitchellh.ghostty.desktop";
 
 /// The command that opens a terminal: for `sh -c`, with `SPACES_DIR` set to
-/// its folder.
+/// its folder, running `space shell` so OSC 7501 works in every terminal.
 pub fn terminal() -> String {
-    terminal_running(None)
+    terminal_running(Some(&space_shell()))
 }
 
-/// The same, with the terminal picking up a conversation, which `space shell`
-/// does.
+/// The same, with the terminal picking up a conversation or command, which
+/// `space shell` does.
 pub fn resuming_terminal() -> String {
     terminal_running(Some(&space_shell()))
 }

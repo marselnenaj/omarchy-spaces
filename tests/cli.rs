@@ -1658,14 +1658,17 @@ fn restore_picks_up_conversations_where_they_were() {
         fs::write(env.state().join("session.json"), saved.to_string()).unwrap();
         env.ok(&["restore"]);
         let noted = |file: &str| fs::read_to_string(env.home().join(file)).unwrap();
-        let (first, runs) = if resume {
-            let space = env!("CARGO_BIN_EXE_space");
-            (format!("claude {id}"), format!("{space} shell"))
+        let space = env!("CARGO_BIN_EXE_space");
+        let first = if resume {
+            format!("claude {id}")
         } else {
-            Default::default()
+            String::new()
         };
         assert_eq!(noted("resumed"), format!("{first}\n\n\n"));
-        assert_eq!(noted("ran"), format!("{runs}\n\n\n"));
+        assert_eq!(
+            noted("ran"),
+            format!("{space} shell\n{space} shell\n{space} shell\n")
+        );
     }
 }
 
@@ -4348,4 +4351,434 @@ fn watch_exposes_folder_meta_and_terminals_for_widgets() {
     assert_eq!(s1["terminals"][0]["folder"], app.to_str().unwrap());
     assert_eq!(s1["terminals"][0]["status"], "working");
     drop(watch);
+}
+
+#[test]
+fn external_status_drives_ls_watch_events_and_clears_on_exit() {
+    use std::time::Duration;
+
+    let env = Env::new();
+    let app = env.dir("app");
+    let w1 = env.add_terminal("s1:1", &app);
+    env.set_active("1");
+
+    // 1. Window-targeted status (`-w`), including OSC 7501 synonyms (`blocked`, `error`, `clear`).
+    env.ok(&["status", "set", "working", "-w", &w1]);
+    let ls: Value = serde_json::from_str(&env.ok(&["ls", "--json"])).unwrap();
+    let s1 = ls["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "s1")
+        .unwrap();
+    assert_eq!(s1["status"], "working");
+    assert_eq!(s1["terminals"][0]["status"], "working");
+
+    env.ok(&["status", "set", "blocked", "-w", &w1]);
+    let ls: Value = serde_json::from_str(&env.ok(&["ls", "--json"])).unwrap();
+    let s1 = ls["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "s1")
+        .unwrap();
+    assert_eq!(s1["status"], "waiting");
+
+    env.ok(&["status", "set", "error", "-w", &w1]);
+    let ls: Value = serde_json::from_str(&env.ok(&["ls", "--json"])).unwrap();
+    let s1 = ls["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "s1")
+        .unwrap();
+    assert_eq!(s1["status"], "waiting");
+
+    // `clear` as a state word removes the report.
+    env.ok(&["status", "set", "clear", "-w", &w1]);
+    let ls: Value = serde_json::from_str(&env.ok(&["ls", "--json"])).unwrap();
+    let s1 = ls["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "s1")
+        .unwrap();
+    assert_eq!(s1["status"], Value::Null);
+
+    // 2. Watch + events: working -> explicit done -> focus clears done -> repeated done shows again.
+    let watch = Watch::start(&env);
+    let stream = Watch::run(env.command(&["events"]));
+    assert_eq!(
+        stream.next_state(Duration::from_secs(3))["type"],
+        "snapshot"
+    );
+
+    let wait_status = |want: Value| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            let ev = stream.next_state(left);
+            if ev["type"] == "status.changed" && ev["address"] == w1 && ev["status"] == want {
+                return ev;
+            }
+        }
+        panic!("never saw status.changed to {want} for {w1}");
+    };
+
+    env.ok(&["status", "set", "working", "-w", &w1]);
+    let ev = wait_status(json!("working"));
+    assert_eq!(ev["space"], "s1");
+
+    env.ok(&["status", "set", "done", "-w", &w1]);
+    let ev = wait_status(json!("done"));
+    assert_eq!(ev["previous"], "working");
+
+    // Focusing the window clears `done`.
+    env.event(&format!("activewindowv2>>{}", w1.trim_start_matches("0x")));
+    wait_status(Value::Null);
+
+    // Leaving focus and reporting `done` again starts a new turn.
+    env.event("activewindowv2>>");
+    thread::sleep(Duration::from_millis(250));
+    env.ok(&["status", "set", "done", "-w", &w1]);
+    wait_status(json!("done"));
+    env.ok(&["status", "clear", "-w", &w1]);
+    wait_status(Value::Null);
+
+    // 3. Space-level status (`-s`) shows on the space badge and clears `done` when focused.
+    env.ok(&["status", "set", "working", "-s", "s1"]);
+    let wait_space_status = |want: Value| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            let ev = stream.next_state(left);
+            if ev["type"] == "space.changed"
+                && ev["space"]["id"] == "s1"
+                && ev["space"]["status"] == want
+            {
+                return ev;
+            }
+        }
+        panic!("never saw space.changed status {want} for s1");
+    };
+    wait_space_status(json!("working"));
+    env.ok(&["status", "set", "idle", "-s", "s1"]);
+    wait_space_status(json!("done"));
+    env.set_active("s1:1");
+    env.event("workspacev2>>-1,s1:1");
+    wait_space_status(Value::Null);
+    env.ok(&["status", "clear", "-s", "s1"]);
+
+    // 4. PID-targeted status (Kitty watcher fast-path): needs no Hyprland env,
+    //    matches the window by shell PID, and auto-clears when the process exits.
+    env.set_active("1");
+    env.event("workspacev2>>1,1");
+    let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+    let child_pid = child.id();
+    let w2 = env.add_window("s2:1");
+    env.set_pid(&w2, child_pid);
+    std::os::unix::fs::symlink(&app, env.cwds().join(child_pid.to_string())).unwrap();
+    env.event(&format!(
+        "openwindow>>{},s2:1,kitty,zsh",
+        w2.trim_start_matches("0x")
+    ));
+
+    // Wait for watch to notice s2.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let ev = stream.next_state(left);
+        if ev["type"] == "space.created" && ev["space"]["id"] == "s2" {
+            break;
+        }
+    }
+
+    // Works without HYPRLAND_INSTANCE_SIGNATURE (zero Hyprland IPC).
+    let pid_str = child_pid.to_string();
+    let out = env
+        .command(&["status", "set", "working", "--pid", &pid_str])
+        .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "status set --pid failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .expect("never saw s2 working via --pid");
+        let ev = stream.next_state(left);
+        if ev["type"] == "status.changed" && ev["address"] == w2 && ev["status"] == "working" {
+            break;
+        }
+    }
+
+    // Killing the process auto-clears the status and removes its runtime file.
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .expect("never saw s2 clear after pid exited");
+        let ev = stream.next_state(left);
+        if ev["type"] == "status.changed" && ev["address"] == w2 && ev["status"] == Value::Null {
+            break;
+        }
+    }
+    assert!(
+        !env.root
+            .path()
+            .join(format!("run/omarchy-spaces/status/pid-{child_pid}.json"))
+            .exists(),
+        "dead pid status file should be pruned"
+    );
+
+    // 5. Validation errors.
+    assert!(
+        env.fails(&["status", "set", "bogus", "-w", &w1])
+            .contains("unknown status")
+    );
+    assert!(
+        env.fails(&["status", "set", "working", "--pid", &pid_str])
+            .contains("no running process")
+    );
+    assert!(
+        env.fails(&["status", "set", "working", "-w", "../bad"])
+            .contains("window address")
+    );
+
+    drop(stream);
+    drop(watch);
+}
+
+#[test]
+fn kitty_socket_osc_7501_drives_ls_watch_and_events() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixListener;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    let env = Env::new();
+    let app = env.dir("app");
+    let w1 = env.add_terminal("s1:1", &app);
+    env.set_active("1");
+
+    // In tests/cli.rs, `w1`'s fake pid is `1000 + address_num`.
+    let kitty_pid = 1000 + u32::from_str_radix(w1.trim_start_matches("0x"), 16).unwrap();
+    let run_dir = env.root.path().join("run");
+    fs::create_dir_all(&run_dir).unwrap();
+    let sock_path = run_dir.join(format!("omarchy-kitty-{kitty_pid}"));
+    let listener = UnixListener::bind(&sock_path).unwrap();
+
+    // Shared mutable program_status payload returned by the fake Kitty socket.
+    let status_records: Arc<Mutex<Value>> = Arc::new(Mutex::new(json!([
+        { "state": "working", "app": "pi" }
+    ])));
+    let records_bg = status_records.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut stream = stream;
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf);
+            let recs = records_bg.lock().unwrap().clone();
+            // Simulate a Kitty window with two panes (one idle, one running pi)
+            // to verify single-window Kitty pane aggregation too.
+            let ls = json!([{
+                "tabs": [{
+                    "windows": [
+                        { "id": 1, "pid": kitty_pid, "program_status": [] },
+                        { "id": 2, "pid": kitty_pid + 99, "program_status": recs }
+                    ]
+                }]
+            }]);
+            let outer = json!({ "ok": true, "data": ls.to_string() });
+            let frame = format!("\x1bP@kitty-cmd{outer}\x1b\\");
+            let _ = stream.write_all(frame.as_bytes());
+        }
+    });
+
+    // `space ls --json` reads Kitty's OSC 7501 status directly with zero config.
+    let ls: Value = serde_json::from_str(&env.ok(&["ls", "--json"])).unwrap();
+    let s1 = ls["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "s1")
+        .unwrap();
+    assert_eq!(s1["status"], "working");
+    assert_eq!(s1["terminals"][0]["status"], "working");
+
+    // `space watch` + `space events` track working -> blocked -> done -> focus clears done.
+    let watch = Watch::start(&env);
+    let stream = Watch::run(env.command(&["events"]));
+    let snap = stream.next_state(Duration::from_secs(3));
+    assert_eq!(snap["type"], "snapshot");
+    let s1 = snap["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "s1")
+        .unwrap();
+    assert_eq!(s1["status"], "working");
+
+    let wait_status = |want: Value| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            let ev = stream.next_state(left);
+            if ev["type"] == "status.changed" && ev["address"] == w1 && ev["status"] == want {
+                return ev;
+            }
+        }
+        panic!("never saw status.changed to {want} for {w1}");
+    };
+
+    *status_records.lock().unwrap() = json!([
+        { "state": "blocked", "kind": "permission", "app": "pi" }
+    ]);
+    wait_status(json!("waiting"));
+
+    *status_records.lock().unwrap() = json!([{ "state": "done", "app": "pi" }]);
+    let ev = wait_status(json!("done"));
+    assert_eq!(ev["previous"], "waiting");
+
+    // Focusing the window clears `done`.
+    env.event(&format!("activewindowv2>>{}", w1.trim_start_matches("0x")));
+    wait_status(Value::Null);
+
+    drop(stream);
+    drop(watch);
+}
+
+#[test]
+fn space_shell_pty_answers_osc_7501_query_and_reports_status() {
+    use std::io::Read;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let run_dir = tmp.path().join("run");
+    let status_dir = run_dir.join("omarchy-spaces/status");
+    let log_file = tmp.path().join("probe.log");
+
+    // Fake interactive shell script that simulates Pi: probes OSC 7501 support,
+    // emits working -> blocked -> done, verifies the runtime status file at each
+    // transition, and exits cleanly.
+    let fake_shell = tmp.path().join("fake-shell");
+    fs::write(
+        &fake_shell,
+        format!(
+            r#"#!/bin/sh
+stty raw -echo min 0 time 5 2>/dev/null
+printf '\033]7501;?\033\\'
+reply=$(dd bs=128 count=1 2>/dev/null)
+printf '%s' "$reply" > '{}'
+printf '\033]7501;state=working:app=pi\033\\'
+sleep 0.15
+cp "{}/pid-$$.json" '{}/s1.json' 2>/dev/null || true
+printf '\033]7501;state=blocked:kind=permission\033\\'
+sleep 0.15
+cp "{}/pid-$$.json" '{}/s2.json' 2>/dev/null || true
+printf '\033]7501;state=done:app=pi\033\\'
+sleep 0.15
+cp "{}/pid-$$.json" '{}/s3.json' 2>/dev/null || true
+exit 0
+"#,
+            log_file.display(),
+            status_dir.display(),
+            tmp.path().display(),
+            status_dir.display(),
+            tmp.path().display(),
+            status_dir.display(),
+            tmp.path().display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&fake_shell, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Open a real outer PTY so `space shell` engages its PTY proxy.
+    let mut master_fd = -1;
+    let mut slave_fd = -1;
+    assert_eq!(
+        unsafe {
+            libc::openpty(
+                &mut master_fd,
+                &mut slave_fd,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        },
+        0
+    );
+    let master = unsafe { OwnedFd::from_raw_fd(master_fd) };
+    let slave = unsafe { OwnedFd::from_raw_fd(slave_fd) };
+    unsafe {
+        for fd in [master.as_raw_fd(), slave.as_raw_fd()] {
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            if flags >= 0 {
+                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+            }
+        }
+    }
+    let dup = |fd| unsafe { OwnedFd::from_raw_fd(libc::dup(fd)) };
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_space"))
+        .arg("shell")
+        .env("SHELL", &fake_shell)
+        .env("XDG_RUNTIME_DIR", &run_dir)
+        .env_remove("SPACES_PTY")
+        .stdin(Stdio::from(dup(slave.as_raw_fd())))
+        .stdout(Stdio::from(dup(slave.as_raw_fd())))
+        .stderr(Stdio::from(dup(slave.as_raw_fd())))
+        .spawn()
+        .unwrap();
+    drop(slave);
+
+    // Drain outer master output until EOF.
+    let mut outer_file = std::fs::File::from(master);
+    let mut outer_output = Vec::new();
+    let _ = outer_file.read_to_end(&mut outer_output);
+
+    let exit = child.wait().unwrap();
+    assert!(exit.success(), "space shell exited with {exit}");
+
+    // 1. Query was answered directly to the child and swallowed before outer stdout.
+    let reply = fs::read_to_string(&log_file).unwrap();
+    assert!(
+        reply.starts_with("\x1b]7501;?:states="),
+        "unexpected query reply: {reply:?}"
+    );
+    assert!(
+        !outer_output
+            .windows(b"\x1b]7501;?".len())
+            .any(|w| w == b"\x1b]7501;?"),
+        "query should be swallowed before outer terminal"
+    );
+
+    // 2. Each OSC 7501 transition updated the runtime status sink.
+    for (file, want) in [
+        ("s1.json", "working"),
+        ("s2.json", "waiting"),
+        ("s3.json", "done"),
+    ] {
+        let text = fs::read_to_string(tmp.path().join(file))
+            .unwrap_or_else(|e| panic!("missing {file}: {e}"));
+        let parsed: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed["word"], want, "{file}: {text}");
+    }
+
+    // 3. Status report was cleaned up when the shell exited.
+    thread::sleep(Duration::from_millis(50));
+    let remaining: Vec<_> = fs::read_dir(&status_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
+    assert!(
+        remaining.is_empty(),
+        "status file should be cleared on shell exit: {remaining:?}"
+    );
 }

@@ -14,11 +14,23 @@ A space shows whichever of its agents most needs you.
 
 These work out of the box, with nothing to set up:
 
+- **Any OSC 7501 agent or tool** (such as **Pi**, Terraform, or agents over SSH) in terminals opened by Spaces — `space shell` runs a transparent pass-through PTY that reads OSC 7501 in-band across Foot, Ghostty, Alacritty, and Kitty. On Kitty 0.50+ on Omarchy, Spaces also reads OSC 7501 directly from Omarchy's `$XDG_RUNTIME_DIR/omarchy-kitty-<pid>` sockets for terminals opened outside `space`.
 - **Claude Code**
 - **Antigravity CLI**
 - **Codex CLI**
 
-Other agents show as any program does, by name, without a status.
+### Reporting status from scripts
+
+Any program or script can also report its own status through `space status`:
+
+```sh
+space status set working      # working, waiting (or blocked/error), done, idle, clear
+space status clear
+```
+
+It accepts both Spaces' words and [OSC 7501](cli.md#status) states (`working`, `blocked`, `done`, `error`, `idle`, `clear`), and feeds into the same dots, sounds, focus-to-clear behaviour, and `space events`. Reports live under `$XDG_RUNTIME_DIR/omarchy-spaces/status/` and are cleaned up automatically when their process, window, or space ends.
+
+Other agents without OSC 7501 or a built-in adapter show as any program does, by name, without a status.
 
 ## Sounds
 

@@ -38,6 +38,9 @@ pub struct Agent {
     /// Goes up each time it stops working, so a `done` seen can be told
     /// from the next.
     pub turn: u64,
+    /// Monotonic revision from external status reports (`space status`), 0 for
+    /// built-in adapters. Lets repeated explicit `done` reports start a new turn.
+    pub rev: u64,
 }
 
 impl Agent {
@@ -48,6 +51,18 @@ impl Agent {
             process: process.to_string(),
             word: word.to_string(),
             turn: 0,
+            rev: 0,
+        }
+    }
+
+    /// As an external status report (`space status`) gives it, with its
+    /// monotonic revision.
+    pub fn reported(key: &str, word: &str, rev: u64) -> Self {
+        Self {
+            process: key.to_string(),
+            word: word.to_string(),
+            turn: 0,
+            rev,
         }
     }
 }
@@ -185,7 +200,30 @@ fn shells(pid: u32) -> Vec<u32> {
         };
     }
     let known = std::fs::read_to_string("/etc/shells").unwrap_or_default();
-    let mut shells: Vec<(u64, u32)> = std::fs::read_dir(format!("/proc/{pid}/task"))
+    let mut shells: Vec<(u64, u32)> = Vec::new();
+    for child in child_pids(pid) {
+        if let Some(stat) = Stat::read(child)
+            && is_shell(child, &stat, &known)
+        {
+            shells.push((stat.started, child));
+        } else if is_space_shell(child) {
+            // `space shell` wraps the user's shell in a transparent PTY proxy
+            // so OSC 7501 works in every terminal; look one level inside it.
+            for grandchild in child_pids(child) {
+                if let Some(stat) = Stat::read(grandchild)
+                    && is_shell(grandchild, &stat, &known)
+                {
+                    shells.push((stat.started, grandchild));
+                }
+            }
+        }
+    }
+    shells.sort_unstable();
+    shells.into_iter().map(|(_, shell)| shell).collect()
+}
+
+fn child_pids(pid: u32) -> Vec<u32> {
+    std::fs::read_dir(format!("/proc/{pid}/task"))
         .into_iter()
         .flatten()
         .flatten()
@@ -195,13 +233,22 @@ fn shells(pid: u32) -> Vec<u32> {
                 .filter_map(|c| c.parse().ok())
                 .collect::<Vec<u32>>()
         })
-        .filter_map(|child| {
-            let stat = Stat::read(child)?;
-            is_shell(child, &stat, &known).then_some((stat.started, child))
-        })
-        .collect();
-    shells.sort_unstable();
-    shells.into_iter().map(|(_, shell)| shell).collect()
+        .collect()
+}
+
+/// Whether `pid` is a `space shell` PTY wrapper process.
+fn is_space_shell(pid: u32) -> bool {
+    let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    let mut args = cmdline.split(|&b| b == 0);
+    let Some(arg0) = args.next().and_then(|a| std::str::from_utf8(a).ok()) else {
+        return false;
+    };
+    let Some(arg1) = args.next() else {
+        return false;
+    };
+    arg0.rsplit('/').next() == Some("space") && arg1 == b"shell"
 }
 
 /// The fields of `/proc/<pid>/stat` that say how a process sits on its tty.

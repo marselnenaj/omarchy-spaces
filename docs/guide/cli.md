@@ -58,6 +58,17 @@ space meta rm <key>           # remove a key
 
 Each takes `-s <space>` for a space other than the one it's run from.
 
+## Status
+
+Terminals, scripts, and agents can report their own status into Spaces' status dots, sounds, and `space events` (accepting both Spaces' words and OSC 7501's `blocked`, `error`, and `clear`):
+
+```sh
+space status set <state>   # working, waiting (or blocked/error), done, idle, or clear
+space status clear         # remove an external status report
+```
+
+By default, `space status` acts on the window it is run from (or the space, when `SPACE_ID` is set without a window). Pass `-w <addr>` for a Hyprland window, `-s <space>` for a space directly, or `--pid <pid>` to target a process (or bind cleanup to it). Reports bound to a PID are removed automatically if that process exits or is recycled, and reports are ephemeral (stored in `$XDG_RUNTIME_DIR/omarchy-spaces/status/`, never persisted across restarts).
+
 ## The rest
 
 ```sh

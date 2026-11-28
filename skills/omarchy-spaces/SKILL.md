@@ -108,6 +108,7 @@ space go <space>                # go to a space
 space rename [space] <name>     # "" for its folder's name
 space icon [space] <icon>       # a glyph, emoji or image path; "" for its letters
 space meta get|set|rm <key>     # data of your own on a space; set takes a value, and --json
+space status set|clear <state>  # external status (working, waiting/blocked/error, done, idle, clear); takes -s, -w, or --pid
 space events                    # a line of JSON per change
 space tab go <n|id> | next | prev | rename [tab] <name> | send [tab] <space> | close [tab]
 space window send <space|next|prev> [--silent]

@@ -53,6 +53,22 @@ pub fn reserved_dir() -> PathBuf {
     runtime_dir().join("reserved")
 }
 
+/// `$XDG_RUNTIME_DIR/omarchy-spaces/status/`: ephemeral status reports from
+/// terminals, scripts and agents (`space status`).
+pub fn status_dir() -> PathBuf {
+    runtime_dir().join("status")
+}
+
+/// `$XDG_RUNTIME_DIR/omarchy-kitty-<pid>`: the remote-control socket Omarchy's
+/// default `/etc/xdg/kitty/kitty.conf` opens for each Kitty process.
+pub fn kitty_socket(pid: u32) -> PathBuf {
+    env::var_os("XDG_RUNTIME_DIR")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(env::temp_dir)
+        .join(format!("omarchy-kitty-{pid}"))
+}
+
 /// A path as written in the config, `~/` meaning the home folder.
 pub fn expand(path: &str) -> PathBuf {
     match path.strip_prefix("~/") {

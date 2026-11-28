@@ -2,14 +2,16 @@
 //! anew (`snapshot`), resolves terminals (`live_from`), and folds in the store
 //! (`rows`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
 use crate::browser;
+use crate::context;
 use crate::folder::Folder;
 use crate::hypr::{self, Hypr};
+use crate::kitty;
 use crate::layout::Rect;
 use crate::monitors::Blocks;
 use crate::name::{self, HOME, Location};
@@ -102,22 +104,158 @@ pub(crate) struct Live {
     pub terminals: BTreeMap<String, Vec<Terminal>>,
     /// Every window's address, by space.
     addresses: BTreeMap<String, Vec<String>>,
+    /// External status reports attached to non-terminal windows, by address.
+    window_agents: HashMap<String, terminal::Agent>,
+    /// External status reports attached to spaces directly, by space id.
+    space_agents: BTreeMap<String, terminal::Agent>,
     /// Agents' statuses, by window address.
     pub statuses: HashMap<String, Status>,
+    /// Space-level external statuses, by space id.
+    pub space_statuses: BTreeMap<String, Status>,
 }
 
 impl Live {
-    /// Each window's status from what its agent reported, `seen` saying
-    /// whether you've seen its turn end.
+    /// Applies OSC 7501 statuses read directly from Kitty's remote-control
+    /// sockets (`$XDG_RUNTIME_DIR/omarchy-kitty-<pid>`), overriding built-in
+    /// adapters when Kitty reports an active status for a window.
+    pub fn apply_kitty(&mut self, snapshot: &Snapshot, kitty: &kitty::Reader) {
+        let places: HashMap<&str, (u32, usize)> = snapshot
+            .space_windows
+            .iter()
+            .map(|w| (w.address.as_str(), (w.place.pid, w.place.of)))
+            .collect();
+        for list in self.terminals.values_mut() {
+            for t in list {
+                let Some(&(kitty_pid, of)) = places.get(t.address.as_str()) else {
+                    continue;
+                };
+                if let Some(word) = kitty.word_for(kitty_pid, t.shell.pid, of) {
+                    t.shell.agent =
+                        Some(terminal::Agent::new(&format!("kitty:{}", t.address), word));
+                }
+            }
+        }
+    }
+
+    /// Applies external status reports (`$XDG_RUNTIME_DIR/omarchy-spaces/status/`)
+    /// on top of whatever the built-in adapters noted. When `prune` is set,
+    /// reports for closed windows or spaces are removed from disk.
+    pub fn apply_reports(
+        &mut self,
+        snapshot: &Snapshot,
+        reports: &[status::StoredReport],
+        prune: bool,
+    ) {
+        if reports.is_empty() {
+            return;
+        }
+        let live_windows: HashSet<&str> = snapshot
+            .space_windows
+            .iter()
+            .map(|w| w.address.as_str())
+            .collect();
+        let live_spaces = self.spaces();
+
+        // Map shell PIDs and single-window client PIDs to their window address
+        // so PID-targeted reports (like Kitty's `window.child.pid`) resolve cleanly.
+        let mut by_shell_pid: HashMap<u32, String> = HashMap::new();
+        for list in self.terminals.values() {
+            for t in list {
+                by_shell_pid.insert(t.shell.pid, t.address.clone());
+            }
+        }
+        let mut by_client_pid: HashMap<u32, String> = HashMap::new();
+        for w in &snapshot.space_windows {
+            if w.place.of == 1 {
+                by_client_pid.insert(w.place.pid, w.address.clone());
+            }
+        }
+
+        // Collect per-window overrides: explicit window reports win over PID
+        // reports, and among same-tier reports higher urgency (then newer rev) wins.
+        let mut overrides: HashMap<String, (u8, terminal::Agent)> = HashMap::new();
+        let insert_override = |map: &mut HashMap<String, (u8, terminal::Agent)>,
+                               addr: String,
+                               tier: u8,
+                               agent: terminal::Agent| {
+            let replace = match map.get(&addr) {
+                None => true,
+                Some((prev_tier, prev)) => {
+                    (tier, status::rank(&agent.word), agent.rev)
+                        >= (*prev_tier, status::rank(&prev.word), prev.rev)
+                }
+            };
+            if replace {
+                map.insert(addr, (tier, agent));
+            }
+        };
+
+        for stored in reports {
+            let report = &stored.report;
+            if let Some(addr) = &report.window {
+                if !live_windows.contains(addr.as_str()) {
+                    if prune {
+                        let _ = std::fs::remove_file(&stored.path);
+                    }
+                    continue;
+                }
+                insert_override(&mut overrides, addr.clone(), 2, report.to_agent());
+            } else if let Some(space) = &report.space {
+                if space != HOME && !live_spaces.contains(space.as_str()) {
+                    if prune {
+                        let _ = std::fs::remove_file(&stored.path);
+                    }
+                    continue;
+                }
+                self.space_agents.insert(space.clone(), report.to_agent());
+            } else if let Some(pid) = report.pid {
+                let chain = context::ancestors(pid);
+                let addr = chain
+                    .iter()
+                    .find_map(|p| by_shell_pid.get(p))
+                    .or_else(|| chain.iter().find_map(|p| by_client_pid.get(p)))
+                    .cloned();
+                if let Some(addr) = addr {
+                    insert_override(&mut overrides, addr, 1, report.to_agent());
+                }
+            }
+        }
+
+        for (addr, (_, agent)) in overrides {
+            let mut applied = false;
+            for list in self.terminals.values_mut() {
+                if let Some(t) = list.iter_mut().find(|t| t.address == addr) {
+                    t.shell.agent = Some(agent.clone());
+                    applied = true;
+                    break;
+                }
+            }
+            if !applied {
+                self.window_agents.insert(addr, agent);
+            }
+        }
+    }
+
+    /// Each window's and space's status from what its agent reported, `seen`
+    /// saying whether you've seen its turn end.
     pub fn set_statuses(&mut self, seen: impl Fn(&terminal::Agent) -> bool) {
         self.statuses = self
             .terminals
             .values()
             .flatten()
             .filter_map(|t| Some((t.address.as_str(), t.shell.agent.as_ref()?)))
+            .chain(self.window_agents.iter().map(|(a, ag)| (a.as_str(), ag)))
             .filter_map(|(address, agent)| {
                 let status = status::from_report(&agent.word, seen(agent))?;
                 Some((address.to_string(), status))
+            })
+            .collect();
+        self.space_statuses = self
+            .space_agents
+            .iter()
+            .filter_map(|(space, agent)| {
+                let status = status::from_report(&agent.word, seen(agent))?;
+                Some((space.clone(), status))
             })
             .collect();
     }
@@ -128,14 +266,24 @@ impl Live {
             .values()
             .flatten()
             .filter_map(|t| Some((t.address.as_str(), t.shell.agent.as_ref()?)))
+            .chain(self.window_agents.iter().map(|(a, ag)| (a.as_str(), ag)))
     }
 
-    /// The same, to bring up to date.
+    /// External space-level agents, by space id.
+    pub fn space_agents(&self) -> impl Iterator<Item = (&str, &terminal::Agent)> {
+        self.space_agents
+            .iter()
+            .map(|(space, agent)| (space.as_str(), agent))
+    }
+
+    /// Every agent (window and space-level), to bring up to date.
     pub fn agents_mut(&mut self) -> impl Iterator<Item = &mut terminal::Agent> {
         self.terminals
             .values_mut()
             .flatten()
             .filter_map(|t| t.shell.agent.as_mut())
+            .chain(self.window_agents.values_mut())
+            .chain(self.space_agents.values_mut())
     }
 
     /// The spaces Hyprland has, `home` aside.
@@ -325,7 +473,10 @@ pub(crate) fn live_from(
         workspaces: snapshot.workspaces.clone(),
         terminals,
         addresses,
+        window_agents: HashMap::new(),
+        space_agents: BTreeMap::new(),
         statuses: HashMap::new(),
+        space_statuses: BTreeMap::new(),
     }
 }
 
@@ -335,6 +486,19 @@ pub(crate) type Seen = (Snapshot, Live);
 pub(crate) fn inspect(hypr: &Hypr) -> Result<Seen> {
     let snapshot = snapshot(hypr)?;
     let mut live = live_from(&snapshot, |window| terminal::shell(window.place, None));
+    let mut kitty = kitty::Reader::default();
+    let mut seen_pids = HashSet::new();
+    for w in &snapshot.space_windows {
+        if seen_pids.insert(w.place.pid) {
+            kitty.refresh(w.place.pid);
+        }
+    }
+    live.apply_kitty(&snapshot, &kitty);
+    live.apply_reports(
+        &snapshot,
+        &status::read_reports(&paths::status_dir(), false),
+        false,
+    );
     // Only `watch` follows agents, to know which are done, and seen.
     live.set_statuses(|_| true);
     Ok((snapshot, live))
@@ -512,9 +676,11 @@ pub(crate) fn rows(store: &mut Store, live: Option<&Live>, last: &Last) -> Vec<R
                 .unwrap_or_default(),
             status: live.and_then(|l| {
                 l.addresses
-                    .get(id)?
-                    .iter()
+                    .get(id)
+                    .into_iter()
+                    .flatten()
                     .filter_map(|address| l.statuses.get(address).copied())
+                    .chain(l.space_statuses.get(id).copied())
                     .max()
             }),
             tabs,

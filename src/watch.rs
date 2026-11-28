@@ -41,7 +41,7 @@ use crate::restore;
 use crate::session;
 use crate::spaces::Store;
 use crate::state::Last;
-use crate::{events, sound, status, terminal, view};
+use crate::{events, kitty, sound, status, terminal, view};
 
 /// How often the active space's terminals' shells are read.
 const FAST: Duration = Duration::from_millis(200);
@@ -70,12 +70,14 @@ pub fn watch(sounds: bool) -> Result<()> {
         let _ = send.send(Message::HyprlandGone);
     });
     let state_dir = paths::state_dir();
+    let status_dir = paths::status_dir();
 
     // What spaces.json held before the snapshot was taken.
     let mut known = Store::load(&state_dir)?.spaces;
     let mut snapshot = live::snapshot(&hypr)?;
     // What each window's shell was doing when last read, by address.
     let mut shells: HashMap<String, (terminal::Place, Option<terminal::Shell>)> = HashMap::new();
+    let mut kitty = kitty::Reader::default();
     let mut last = Last::load(&state_dir)?;
     // Saving the session is a convenience; the watch goes on without it.
     let mut saver = session::Saver::new(&state_dir, &hypr.instance)
@@ -93,6 +95,7 @@ pub fn watch(sounds: bool) -> Result<()> {
     let mut seen: HashMap<String, u64> = HashMap::new();
     // What each agent was last doing, to ring on a change.
     let mut words: HashMap<String, String> = HashMap::new();
+    let mut seeded = false;
     let mut turns = status::Turns::default();
     // `None` until the config can be read.
     let mut config = read_config();
@@ -138,9 +141,10 @@ pub fn watch(sounds: bool) -> Result<()> {
             .map(|w| w.address.clone())
             .collect();
         shells.retain(|address, _| live_addresses.contains(address));
+        let refresh_all = read_all;
         for window in &snapshot.space_windows {
             let known = shells.get(&window.address);
-            if read_all
+            if refresh_all
                 || snapshot.active() == Some(window.space.as_str())
                 || known.is_none_or(|(place, _)| *place != window.place)
             {
@@ -150,6 +154,23 @@ pub fn watch(sounds: bool) -> Result<()> {
             }
         }
         read_all = false;
+
+        // OSC 7501 status from Kitty's remote-control sockets (Omarchy sets
+        // `listen_on unix:${XDG_RUNTIME_DIR}/omarchy-kitty-{kitty_pid}`).
+        let live_pids: HashSet<u32> = snapshot.space_windows.iter().map(|w| w.place.pid).collect();
+        kitty.retain(&live_pids);
+        let mut refreshed_kitty = HashSet::new();
+        for window in &snapshot.space_windows {
+            let pid = window.place.pid;
+            if (refresh_all
+                || snapshot.active() == Some(window.space.as_str())
+                || kitty.has_status(pid)
+                || !kitty.is_known(pid))
+                && refreshed_kitty.insert(pid)
+            {
+                kitty.refresh(pid);
+            }
+        }
 
         // Visits change from other `space` commands.
         let visited = stamp(&state_dir.join("last"));
@@ -165,11 +186,22 @@ pub fn watch(sounds: bool) -> Result<()> {
         }
 
         let mut live = live::live_from(&snapshot, |window| shells.get(&window.address)?.1.clone());
+        live.apply_kitty(&snapshot, &kitty);
+        let reports = status::read_reports(&status_dir, true);
+        live.apply_reports(&snapshot, &reports, true);
         turns.follow(live.agents_mut());
-        // The agent in the window you're looking at is seen.
+        // The agent in the window you're looking at is seen, as is a
+        // space-level report for the space you're in.
         if let Some(focused) = &focused {
             for (window, agent) in live.agents() {
                 if window == focused {
+                    seen.insert(agent.process.clone(), agent.turn);
+                }
+            }
+        }
+        if let Some(active) = snapshot.active() {
+            for (space, agent) in live.space_agents() {
+                if space == active {
                     seen.insert(agent.process.clone(), agent.turn);
                 }
             }
@@ -178,18 +210,36 @@ pub fn watch(sounds: bool) -> Result<()> {
         // already present when `watch` starts don't ring.
         for (window, agent) in live.agents() {
             let before = words.insert(agent.process.clone(), agent.word.clone());
-            if !sounds {
+            if !sounds || !seeded {
                 continue;
             }
             let looking = focused.as_deref() == Some(window);
-            if let Some(before) = before
-                && let Some(config) = &config
-                && let Some(alert) = sound::alert(&before, &agent.word, looking)
+            let before = before.as_deref().unwrap_or("");
+            if let Some(config) = &config
+                && let Some(alert) = sound::alert(before, &agent.word, looking)
             {
                 sound::play(config, alert);
             }
         }
-        let live_keys: HashSet<String> = live.agents().map(|(_, a)| a.process.clone()).collect();
+        for (space, agent) in live.space_agents() {
+            let before = words.insert(agent.process.clone(), agent.word.clone());
+            if !sounds || !seeded {
+                continue;
+            }
+            let looking = snapshot.active() == Some(space);
+            let before = before.as_deref().unwrap_or("");
+            if let Some(config) = &config
+                && let Some(alert) = sound::alert(before, &agent.word, looking)
+            {
+                sound::play(config, alert);
+            }
+        }
+        seeded = true;
+        let live_keys: HashSet<String> = live
+            .agents()
+            .chain(live.space_agents())
+            .map(|(_, a)| a.process.clone())
+            .collect();
         seen.retain(|key, _| live_keys.contains(key));
         words.retain(|key, _| live_keys.contains(key));
         live.set_statuses(|agent| seen.get(&agent.process) == Some(&agent.turn));

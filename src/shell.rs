@@ -10,6 +10,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::agent;
+use crate::pty;
 use crate::terminal::shell_quote;
 
 /// The conversation to pick up before the shell, as `claude <id>`.
@@ -67,8 +68,9 @@ fn build_command(shell: &str, run: Option<Vec<String>>, resume: Option<String>) 
     command
 }
 
-/// Your login shell, in place of this process, or first what `RUN` or `RESUME`
-/// says.
+/// Your login shell (or first what `RUN` or `RESUME` says), wrapped in a
+/// transparent PTY proxy when attached to a terminal so OSC 7501 works in
+/// every terminal emulator.
 pub fn shell() -> Result<()> {
     let run = std::env::var(RUN).ok().and_then(|raw| parse_run(&raw));
     let resume = if run.is_none() {
@@ -83,6 +85,15 @@ pub fn shell() -> Result<()> {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "/bin/sh".into());
     let mut command = build_command(&shell, run, resume);
+    if pty::should_proxy() {
+        let status = pty::run(command)?;
+        if let Some(code) = status.code()
+            && code != 0
+        {
+            std::process::exit(code);
+        }
+        return Ok(());
+    }
     Err(command.exec()).context("can't start a shell")
 }
 
