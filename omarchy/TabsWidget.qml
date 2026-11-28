@@ -114,6 +114,16 @@ BarWidget {
     // Never over the logo's column, which stays with the rail hidden.
     return here ? Math.max(root.sidebar.edge, root.sidebar.railEdge) : root.sidebar.railEdge
   }
+  // How far the background reaches: to where the windows begin, but none
+  // with the rail hidden and the sidebar shut, as nothing is beside them.
+  // The gap past the sidebar grows in with its first pixels, so it doesn't
+  // jump in as it starts to slide.
+  readonly property real recessEdge: {
+    if (!root.parts) return 0
+    var here = !!root.sidebar.screen && root.sidebar.screen.name === root.screenName
+    var uncovered = here ? root.sidebar.uncovered : root.sidebar.railRoom
+    return uncovered + Math.min(root.sidebar.gapLeft, uncovered)
+  }
   onPartsChanged: root.placeLater()
 
   // Whether the sidebar's header sits on this bar, in place of its own.
@@ -197,10 +207,10 @@ BarWidget {
   // corner past it.
   Item {
     id: recess
-    visible: !root.vertical && root.edge > 0.5
+    visible: !root.vertical && root.recessEdge > 0.5
     x: -root.origin.x
     y: -root.origin.y
-    width: root.edge
+    width: root.recessEdge
     height: root.barSize
     readonly property color shade: {
       var bar = Commons.Color.bar.background
