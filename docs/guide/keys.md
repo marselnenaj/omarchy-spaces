@@ -1,6 +1,6 @@
 # Keys
 
-Spaces binds no keys by itself. Bind the ones you want in `~/.config/hypr/bindings.lua`. The [README](../../README.md#install) has the two to start from:
+Spaces binds no keys by itself. Bind the ones you want in `~/.config/hypr/bindings.lua`. The [README](../../README.md#install) has the recommended ones to start from:
 
 ```lua
 if package.searchpath("hypr.omarchy-spaces", package.path) then
@@ -8,6 +8,7 @@ if package.searchpath("hypr.omarchy-spaces", package.path) then
 
   spaces.bind_tab_keys()
   o.rebind("SUPER + B", "Show or hide spaces", spaces.toggle_sidebar())
+  o.rebind("SUPER + RETURN", "Terminal", spaces.terminal())
 end
 ```
 

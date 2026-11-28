@@ -21,7 +21,7 @@ omarchy plugin add https://github.com/t4t5/omarchy-spaces.git --enable
 
 As it first starts, the plugin downloads the `space` command it runs on into `~/.local/bin`, from this repository's GitHub release. [What gets installed](docs/guide/install.md#what-gets-installed) lists everything it sets up.
 
-**2. Add the basic key bindings** to your `~/.config/hypr/bindings.lua` file (at the end):
+**2. Add the recommended key bindings** to your `~/.config/hypr/bindings.lua` file (at the end):
 
 ```lua
 if package.searchpath("hypr.omarchy-spaces", package.path) then
@@ -29,8 +29,11 @@ if package.searchpath("hypr.omarchy-spaces", package.path) then
 
   spaces.bind_tab_keys()
   o.rebind("SUPER + B", "Show or hide spaces", spaces.toggle_sidebar())
+  o.rebind("SUPER + RETURN", "Terminal", spaces.terminal())
 end
 ```
+
+Rebinding <kbd>Super</kbd> <kbd>Return</kbd> to `spaces.terminal()` opens new terminals in your current folder (or the space's folder on an empty tab) and runs them through `space shell`, so OSC 7501 [agent status](docs/guide/agent-status.md) works across workspaces in every terminal (Foot, Ghostty, Alacritty, and Kitty). If `space` is ever missing, it falls back to Omarchy's default terminal.
 
 For advanced workflows, check out [all the key bindings you can add](docs/guide/keys.md).
 
