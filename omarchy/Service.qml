@@ -139,6 +139,7 @@ Item {
     watch: watchItem
     controller: controllerItem
     customWidth: root.sidebarSlot.width
+    tooltips: root.sidebarSlot.tooltips
     // As the tabs' widgets have it, or as the config does until they load,
     // so the list doesn't start with a header that then goes.
     headerOnBar: root.headerBars ? root.headerBars.length > 0

@@ -65,6 +65,8 @@ Item {
   property bool headerOnBar: false
 
   property int customWidth: 0
+  // Whether the rail names the space under the pointer (`sidebar.tooltips`).
+  property bool tooltips: true
   readonly property int panelWidth: root.customWidth > 0 ? Math.max(root.railWidth, Style.space(root.customWidth)) : Style.space(200)
 
   // The rail's geometry, from which the list's follows (SidebarList.qml).

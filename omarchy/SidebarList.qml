@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import "Spaces.mjs" as Spaces
@@ -42,6 +43,46 @@ Item {
   property real shownWidth: width
   // The screen it is drawn on.
   property var screen: null
+
+  // The collapsed rail shows only badges, so the space under the pointer is
+  // named in a tooltip beside it, on the overlay layer, as the rail's own
+  // window sits under the windows. Off with `sidebar.tooltips: false`.
+  property string tipText: ""
+  property real tipY: 0
+  readonly property bool tipShown: root.sidebar.tooltips && root.tipText !== "" && root.expansion < 0.05 && root.dragFrom < 0
+  PanelWindow {
+    screen: root.screen
+    visible: root.tipShown && !!root.screen
+    anchors { top: true; left: true }
+    margins.left: root.sidebar.railWidth + Style.space(1)
+    margins.top: Math.max(0, Math.round(root.tipY - tipBox.height / 2))
+    implicitWidth: tipBox.width
+    implicitHeight: tipBox.height
+    exclusionMode: ExclusionMode.Ignore
+    color: "transparent"
+    mask: Region {}
+    WlrLayershell.namespace: "omarchy-spaces-tooltip"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+    Rectangle {
+      id: tipBox
+      width: tipLabel.implicitWidth + Style.spacing.controlPaddingX * 2
+      height: tipLabel.implicitHeight + Style.spacing.controlPaddingY * 2
+      radius: Style.cornerRadius
+      color: Commons.Color.tooltip.background
+      border.color: Commons.Color.tooltip.border
+      border.width: Style.normalBorderWidth
+      Text {
+        id: tipLabel
+        anchors.centerIn: parent
+        text: root.tipText
+        color: Commons.Color.tooltip.text
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+    }
+  }
   // The widgets under each space's name, as bar widget entries
   // (Spaces.sidebarSlot), and the bar's widget registry, where a plugin's
   // widget is found.
@@ -568,7 +609,17 @@ Item {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: rowItem.renaming ? Qt.IBeamCursor
               : rowItem.dragged ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-            onContainsMouseChanged: if (containsMouse && root.dragFrom < 0) root.sidebar.select(rowItem.index)
+            onContainsMouseChanged: {
+              if (containsMouse && root.dragFrom < 0) root.sidebar.select(rowItem.index)
+              // The rail's tooltip (see tipText).
+              var name = rowItem.home ? "home" : String(rowItem.modelData.label || "")
+              if (containsMouse) {
+                root.tipText = name
+                root.tipY = rowItem.mapToItem(null, 0, rowItem.height / 2).y
+              } else if (root.tipText === name) {
+                root.tipText = ""
+              }
+            }
             onPressed: function(mouse) {
               rowMouse.wasDrag = false
               rowMouse.pressY = rowMouse.mapToItem(list, mouse.x, mouse.y).y
