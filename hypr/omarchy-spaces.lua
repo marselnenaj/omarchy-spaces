@@ -394,6 +394,11 @@ end
 
 local next_tab, prev_tab = run("tab next"), run("tab prev")
 
+-- The space `n` places down the sidebar, `home` being 0.
+local function go_to_space(n)
+  return "space go --nth " .. math.floor(tonumber(n) or 0)
+end
+
 -- Omarchy's workspace keys (default/hypr/bindings/tiling.lua), for tabs. Its
 -- own next and previous go through every space's, as they are all workspaces.
 local function bind_tab_keys()
@@ -460,6 +465,7 @@ local M = {
   new_space = run("new"),
   next_space = run("next"),
   prev_space = run("prev"),
+  go_to_space = go_to_space,
   rename_space = shell_call("renameSpace"),
 
   new_tab = run("tab new"),

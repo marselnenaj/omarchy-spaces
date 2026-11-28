@@ -9,8 +9,8 @@ pub mod window;
 
 pub use crate::restore::restore;
 pub use space::{
-    NewOptions, close, current, go, icon, ls, meta_get, meta_rm, meta_set, new, rename, reorder,
-    step,
+    NewOptions, close, current, go, go_nth, icon, ls, meta_get, meta_rm, meta_set, new, rename,
+    reorder, step,
 };
 pub use status::{StatusTarget, status_clear, status_set};
 pub use tab::{

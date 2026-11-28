@@ -175,6 +175,18 @@ pub fn go(target: String) -> Result<()> {
     switch(&hypr, &id)
 }
 
+/// `space go --nth N`: the space N places down the sidebar, `home` being 0,
+/// where you left it. Past the last one, nothing happens, so a key for each
+/// place does nothing until there's a space there.
+pub fn go_nth(n: usize) -> Result<()> {
+    let hypr = Hypr::from_env()?;
+    let (rows, _) = live::load_rows(Some(&hypr))?;
+    match rows.get(n) {
+        Some(row) => switch(&hypr, &row.id),
+        None => Ok(()),
+    }
+}
+
 /// `space next` / `space prev`: the space after or before the active one in
 /// the sidebar's order (`home`, then the order they were made in), where you
 /// left it. It wraps around at either end.

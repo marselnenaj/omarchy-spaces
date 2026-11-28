@@ -94,6 +94,8 @@ end
 equal(spaces.new_space(), "space new")
 equal(spaces.next_space(), "space next")
 equal(spaces.prev_space(), "space prev")
+equal(spaces.go_to_space(0), "space go --nth 0")
+equal(spaces.go_to_space(3), "space go --nth 3")
 equal(spaces.new_tab(), "space tab new")
 equal(spaces.next_tab(), "space tab next")
 equal(spaces.prev_tab(), "space tab prev")

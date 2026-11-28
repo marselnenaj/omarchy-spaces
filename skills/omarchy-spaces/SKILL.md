@@ -90,7 +90,7 @@ end
 ```
 
 Available helpers on `require("hypr.omarchy-spaces")`:
-- **Spaces**: `toggle_sidebar()`, `toggle_rail()`, `find_space()`, `new_space()`, `next_space()`, `prev_space()`, `rename_space()`.
+- **Spaces**: `toggle_sidebar()`, `toggle_rail()`, `find_space()`, `new_space()`, `next_space()`, `prev_space()`, `go_to_space(n)`, `rename_space()`.
 - **Tabs**: `bind_tab_keys()`, `new_tab()`, `go_to_tab(n)`, `next_tab()`, `prev_tab()`, `rename_tab()`, `send_tab([target])`.
 - **Windows**: `terminal()`, `move_window_to_tab(n[, follow])`, `send_window([target[, follow]])`.
 
@@ -105,6 +105,7 @@ space new [dir] --silent --json [-- <cmd...>] # open a space without going there
 space tab new --silent --json [-- <cmd...>]   # the same for a tab; -s <space> for another space
 space terminal [-s <space>] [-- <cmd...>]     # open a terminal in a space's folder, optionally running a command
 space go <space>                # go to a space
+space go --nth <n>              # the space n places down the sidebar, home being 0
 space rename [space] <name>     # "" for its folder's name
 space icon [space] <icon>       # a glyph, emoji or image path; "" for its letters
 space meta get|set|rm <key>     # data of your own on a space; set takes a value, and --json

@@ -7,6 +7,7 @@ Everything you can do with the `space` command. `space help` lists the commands 
 ```sh
 space new [dir]              # open a space with a terminal, in the folder you are in or dir
 space go <space>             # go to a space where you left it
+space go --nth <n>           # the space n places down the sidebar, home being 0
 space next                   # the space below the active one, wrapping around
 space prev                   # the space above it
 space rename [space] <name>  # name a space; "" for its folder's name
