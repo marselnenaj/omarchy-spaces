@@ -48,8 +48,8 @@ Item {
   // named in a tooltip beside it. Off with `sidebar.tooltips: false`.
   //
   // It is the bar's tooltip (plugins/bar/Bar.qml in the shell): the same
-  // bubble, 6 px off the windows' border rather than on it, and the same
-  // timing. The first waits 400 ms, so a passing pointer shows none; once one
+  // bubble, 6 px off the rail as the bar's is off the bar, over any gap and
+  // window border, and the same timing. The first waits 400 ms, so a passing pointer shows none; once one
   // is up, or was a moment ago, the next shows at once, so running down the
   // rail reads each name.
   property string tipText: ""
@@ -99,7 +99,7 @@ Item {
     implicitHeight: Math.ceil(tipBox.implicitHeight)
     anchor {
       window: root.QsWindow.window
-      rect.x: root.sidebar.railEdge + root.sidebar.borderSize + 6
+      rect.x: root.sidebar.railWidth + 6
       rect.y: Math.max(0, Math.round(root.tipY - tipBox.implicitHeight / 2))
       rect.width: 1
       rect.height: 1

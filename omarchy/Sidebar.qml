@@ -104,9 +104,6 @@ Item {
   property int gapLeft: 0
   // How far from its screen's left edge the windows begin by the rail.
   readonly property int railEdge: railWidth + gapLeft
-  // Hyprland's window border, from `hyprctl getoption`: the rail's tooltip
-  // clears it (SidebarList.qml).
-  property int borderSize: 0
   // Whether the rail is hidden (`toggleRail`): the windows then reach the
   // screen's edge, while the logo stays on the bar and expanding still shows
   // the whole sidebar. Kept across restarts by a file in the state folder.
@@ -384,21 +381,9 @@ Item {
     }
   }
 
-  Process {
-    id: borderProc
-    command: ["hyprctl", "getoption", "general:border_size", "-j"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var size = Spaces.borderSize(text)
-        if (size !== null) root.borderSize = size
-      }
-    }
-  }
-
   Component.onCompleted: {
     motionProc.running = true
     gapsProc.running = true
-    borderProc.running = true
   }
 
   Connections {
@@ -407,7 +392,6 @@ Item {
       if (event.name === "configreloaded") {
         if (!motionProc.running) motionProc.running = true
         if (!gapsProc.running) gapsProc.running = true
-        if (!borderProc.running) borderProc.running = true
       }
     }
   }
