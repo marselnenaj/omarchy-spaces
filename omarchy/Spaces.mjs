@@ -638,6 +638,7 @@ export function sidebarSlot(settings, ownId) {
   return {
     width,
     widgets,
+    tooltips: !(plain && sidebar.tooltips === false),
     misplaced: typeof sidebar === "string" || (plain && ("id" in sidebar || "source" in sidebar || "type" in sidebar)),
   }
 }

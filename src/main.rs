@@ -51,6 +51,10 @@ enum Cmd {
         /// the last one, nothing happens.
         #[arg(long, value_name = "N", conflicts_with = "space")]
         nth: Option<usize>,
+        /// Leave the pointer where it is, rather than move it to the window
+        /// you land on, as Omarchy has Hyprland do: for a click on the sidebar.
+        #[arg(long)]
+        no_warp: bool,
     },
     /// Go to the next space down the sidebar, wrapping around to `home`.
     Next,
@@ -239,6 +243,10 @@ enum TabCmd {
     Go {
         #[arg(value_name = "N", value_parser = tab)]
         tab: String,
+        /// Leave the pointer where it is, rather than move it to the window
+        /// you land on, as Omarchy has Hyprland do: for a click on the bar.
+        #[arg(long)]
+        no_warp: bool,
     },
     /// Go to the active space's next tab, wrapping around.
     Next,
@@ -352,12 +360,12 @@ fn run_tab(command: TabCmd) -> anyhow::Result<()> {
             json,
             command,
         }),
-        TabCmd::Go { tab } => match name::parse_slot(&tab) {
-            Some(n) => commands::go_to_tab(commands::Target::Slot(n)),
-            None => commands::go_to_named_tab(tab),
+        TabCmd::Go { tab, no_warp } => match name::parse_slot(&tab) {
+            Some(n) => commands::go_to_tab(commands::Target::Slot(n), no_warp),
+            None => commands::go_to_named_tab(tab, no_warp),
         },
-        TabCmd::Next => commands::go_to_tab(commands::Target::Next),
-        TabCmd::Prev => commands::go_to_tab(commands::Target::Prev),
+        TabCmd::Next => commands::go_to_tab(commands::Target::Next, false),
+        TabCmd::Prev => commands::go_to_tab(commands::Target::Prev, false),
         TabCmd::Rename { first, second } => match second {
             Some(new_name) => commands::rename_tab(Some(first), new_name),
             None => commands::rename_tab(None, first),
@@ -406,9 +414,13 @@ fn main() -> ExitCode {
             command,
         }),
         Cmd::Current { json } => commands::current(json),
-        Cmd::Go { space, nth } => match nth {
-            Some(n) => commands::go_nth(n),
-            None => commands::go(space.unwrap_or_default()),
+        Cmd::Go {
+            space,
+            nth,
+            no_warp,
+        } => match nth {
+            Some(n) => commands::go_nth(n, no_warp),
+            None => commands::go(space.unwrap_or_default(), no_warp),
         },
         Cmd::Next => commands::step(true),
         Cmd::Prev => commands::step(false),

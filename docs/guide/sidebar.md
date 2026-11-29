@@ -4,7 +4,7 @@ The spaces have their own column down the left of the screen. The active space's
 
 ## The rail
 
-Collapsed, the column is a rail of badges, one per space: two letters for its name, in a colour from the theme that stays with the name. The space you're in is outlined. A dot on a badge is an [agent's status](agent-status.md).
+Collapsed, the column is a rail of badges, one per space: two letters for its name, in a colour from the theme that stays with the name. The space you're in is outlined. A dot on a badge is an [agent's status](agent-status.md). Point at a badge, and the space's name shows beside it.
 
 A key bound to `spaces.toggle_rail()` hides the rail, so your windows reach the screen's edge, and shows it again. The logo stays on the bar, and expanding the sidebar still shows all of it. It stays hidden across restarts.
 
@@ -151,6 +151,7 @@ The `sidebar` key on the `com.t4t5.spaces` entry in `~/.config/omarchy/shell.jso
 ```
 
 - `width`: how wide the sidebar is when expanded, `200` by default.
+- `tooltips`: `false` to stop the rail naming the space under the pointer.
 - `space.widgets`: widgets to show on a line under each space's name, side by side, in order. Each is written as in the bar's own layout, as for `tabsWidget`: a plugin's widget by its id (in `plugins` as well), `{ "id": "my-widget", "type": "qml" }` for `~/.config/omarchy/bar/modules/my-widget.qml`, or `{ "source": "~/path/to/MyWidget.qml" }`. The rest of the entry is the widget's settings.
 
 With widgets, each row is tall enough for the two lines. They show only while the sidebar is expanded.

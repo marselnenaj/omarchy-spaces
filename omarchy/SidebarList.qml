@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "Spaces.mjs" as Spaces
 
 // The spaces list, drawn on the base by the left edge, with its search field
@@ -42,6 +43,91 @@ Item {
   property real shownWidth: width
   // The screen it is drawn on.
   property var screen: null
+
+  // The collapsed rail shows only badges, so the space under the pointer is
+  // named in a tooltip beside it. Off with `sidebar.tooltips: false`.
+  //
+  // It is the bar's tooltip (plugins/bar/Bar.qml in the shell): the same
+  // bubble, 6 px off the rail as the bar's is off the bar, over any gap and
+  // window border, and the same timing. The first waits 400 ms, so a passing pointer shows none; once one
+  // is up, or was a moment ago, the next shows at once, so running down the
+  // rail reads each name.
+  property string tipText: ""
+  property real tipY: 0
+  property bool tipUp: false
+  readonly property bool tipShown: root.tipUp && root.sidebar.tooltips && root.tipText !== "" && root.expansion < 0.05 && root.dragFrom < 0
+
+  function showTip(name, y) {
+    var warm = root.tipUp || tipWarm.running
+    root.tipText = name
+    root.tipY = y
+    if (warm) {
+      tipDelay.stop()
+      root.tipUp = true
+    } else {
+      tipDelay.restart()
+    }
+  }
+
+  function hideTip(name) {
+    if (root.tipText !== name) return
+    tipDelay.stop()
+    if (root.tipUp) tipWarm.restart()
+    root.tipUp = false
+    root.tipText = ""
+  }
+
+  Timer {
+    id: tipDelay
+    interval: 400
+    onTriggered: root.tipUp = root.tipText !== ""
+  }
+
+  // How long after a tooltip hides the next still skips the delay: long
+  // enough to cross the gap between two rows.
+  Timer {
+    id: tipWarm
+    interval: 400
+  }
+
+  // A popup of the rail's window, as the bar's tooltip is of the bar's:
+  // Hyprland draws it above the windows and doesn't animate it.
+  PopupWindow {
+    visible: root.tipShown && !!root.QsWindow.window
+    color: "transparent"
+    implicitWidth: Math.ceil(tipBox.implicitWidth)
+    implicitHeight: Math.ceil(tipBox.implicitHeight)
+    anchor {
+      window: root.QsWindow.window
+      rect.x: root.sidebar.railWidth + 6
+      rect.y: Math.max(0, Math.round(root.tipY - tipBox.implicitHeight / 2))
+      rect.width: 1
+      rect.height: 1
+      edges: Edges.Top | Edges.Left
+      gravity: Edges.Bottom | Edges.Right
+      adjustment: PopupAdjustment.Slide
+    }
+
+    BorderSurface {
+      id: tipBox
+      anchors.fill: parent
+      implicitWidth: tipLabel.implicitWidth + 20
+      implicitHeight: tipLabel.implicitHeight + 14
+      color: Commons.Color.tooltip.background
+      borderSpec: Border.surfaceSpec("tooltip", "border", Commons.Color.tooltip.border, 1)
+      radius: Style.cornerRadius
+
+      Text {
+        id: tipLabel
+        textFormat: Text.PlainText
+        anchors.centerIn: parent
+        text: root.tipText
+        color: Commons.Color.tooltip.text
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.body
+      }
+    }
+  }
   // The widgets under each space's name, as bar widget entries
   // (Spaces.sidebarSlot), and the bar's widget registry, where a plugin's
   // widget is found.
@@ -568,7 +654,13 @@ Item {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: rowItem.renaming ? Qt.IBeamCursor
               : rowItem.dragged ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-            onContainsMouseChanged: if (containsMouse && root.dragFrom < 0) root.sidebar.select(rowItem.index)
+            onContainsMouseChanged: {
+              if (containsMouse && root.dragFrom < 0) root.sidebar.select(rowItem.index)
+              // The rail's tooltip (see tipText).
+              var name = rowItem.home ? "home" : String(rowItem.modelData.label || "")
+              if (containsMouse) root.showTip(name, rowItem.mapToItem(null, 0, rowItem.height / 2).y)
+              else root.hideTip(name)
+            }
             onPressed: function(mouse) {
               rowMouse.wasDrag = false
               rowMouse.pressY = rowMouse.mapToItem(list, mouse.x, mouse.y).y
@@ -599,7 +691,7 @@ Item {
             onClicked: function(mouse) {
               if (rowItem.renaming || rowMouse.wasDrag) return
               if (mouse.button !== Qt.RightButton) {
-                root.sidebar.activate(rowItem.index)
+                root.sidebar.click(rowItem.index)
               } else if (root.controller && Spaces.rowActions(rowItem.modelData).length > 0) {
                 // The base covers the screen, so its coordinates are the
                 // screen's, which the menu's surface shares.

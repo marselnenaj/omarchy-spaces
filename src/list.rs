@@ -19,8 +19,20 @@ pub(crate) const VERSION: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct List {
     pub version: u32,
+    /// One per monitor, in the order Hyprland reports them: the space each
+    /// shows, `home` included. `null` when Hyprland can't be reached.
+    pub monitors: Option<Vec<Monitor>>,
     /// `home` first, then in the sidebar's order.
     pub spaces: Vec<Space>,
+}
+
+/// A monitor, and the space it shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Monitor {
+    /// The monitor's name, as Hyprland calls it.
+    pub name: String,
+    /// The space it shows, by its id. `home` for the plain workspaces.
+    pub space: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -97,8 +109,22 @@ pub(crate) struct Terminal {
 pub(crate) fn list(rows: &[Row], hyprland: Option<(&Snapshot, &Live)>) -> List {
     List {
         version: VERSION,
+        monitors: hyprland.map(|(snapshot, _)| monitors(snapshot)),
         spaces: rows.iter().map(|row| space(row, hyprland)).collect(),
     }
+}
+
+/// One entry per monitor, in the order Hyprland reports them, the space it
+/// shows.
+fn monitors(snapshot: &Snapshot) -> Vec<Monitor> {
+    snapshot
+        .screens
+        .iter()
+        .map(|screen| Monitor {
+            name: screen.name.clone(),
+            space: screen.shows.space().to_string(),
+        })
+        .collect()
 }
 
 fn space(row: &Row, hyprland: Option<(&Snapshot, &Live)>) -> Space {

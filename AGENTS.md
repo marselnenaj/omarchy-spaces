@@ -1,5 +1,14 @@
 # AGENTS.md
 
+## Small tools over new features
+
+Don't add a command, flag or feature for something people can already do by combining existing commands, like a short script over `space ls` and `space go`. Before adding one, ask whether it could be a script instead.
+
+- When something can't be composed yet, add the smallest missing primitive rather than the feature: an extra field in `space ls`, say, rather than a `space close --idle`.
+- Treat what the primitives print as the API. Keep their output stable and parseable, and document it, since scripts depend on it.
+- Add a higher-level command only when composing would be incorrect or clearly worse: a sequence that has to hold `hold_tabs()` throughout (see below), one that would leave things half-done if a step failed, or a keybinding path that would be noticeably slower as a script.
+- Configuration lives in `config.toml`: don't add a settings UI, a config-writing command or a parallel settings registry. Keep the option surface small, and prefer letting users plug in a command or script over building fixed lists of apps or modes into Spaces.
+
 ## Checking visual changes
 
 After changing anything you can see (the QML in `omarchy/`), check it on screen before calling it done:
@@ -22,4 +31,4 @@ Spaces is young and changes quickly, so forks should grow with it rather than dr
 1. Merge `upstream/main` into your fork often, before starting new work, not only when something conflicts.
 2. Send anything generally useful upstream as a small, focused PR, branched from `upstream/main`. Keep a change only in your fork while its PR is open, or when it only fits your own setup.
 3. Keep fork-only changes in their own files and commits, so merging upstream stays easy. Don't put them in AGENTS.md or CLAUDE.md.
-4. Check the open issues and PRs here before building something, so work isn't duplicated.
+4. Check the open issues and PRs here before building something, so work isn't duplicated. For anything beyond a small fix—a new UI surface, a new mode or a large change—discuss it in an issue first (and wait for a reply if a design question is already open) before writing a PR.

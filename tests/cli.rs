@@ -286,18 +286,30 @@ impl Hyprland {
                         } else {
                             // Windows moved and workspaces renamed or gone
                             // to by a script, one to a line.
+                            let mut reply = String::from("ok");
                             for line in script.lines() {
-                                let moved = line.strip_prefix("hl.dispatch(").filter(|l| {
+                                let trimmed = line.trim();
+                                let inner = trimmed
+                                    .strip_prefix("local ok, err = pcall(function() ")
+                                    .and_then(|l| l.strip_suffix(" end)"))
+                                    .unwrap_or(trimmed);
+                                let moved = inner.strip_prefix("hl.dispatch(").filter(|l| {
                                     l.starts_with("hl.dsp.window.move(")
                                         || l.starts_with("hl.dsp.workspace.rename(")
                                         || l.starts_with("hl.dsp.focus({ workspace")
+                                        || l.starts_with("o.workspaces.focus(")
                                 });
                                 if let Some(moved) = moved {
-                                    self.dispatch(moved);
+                                    let moved = moved.strip_suffix(')').unwrap_or(moved);
+                                    let res = self.dispatch(moved);
+                                    if res != "ok" {
+                                        reply = res;
+                                    }
                                 }
                             }
                             self.tidy();
                             self.evaluated.push(script.to_string());
+                            return reply;
                         }
                         "ok".into()
                     }
@@ -804,6 +816,10 @@ impl Env {
         std::mem::take(&mut self.hypr.lock().unwrap().dispatched)
     }
 
+    fn evaluated(&self) -> Vec<String> {
+        std::mem::take(&mut self.hypr.lock().unwrap().evaluated)
+    }
+
     fn write_config(&self, text: &str) {
         let dir = self.home().join(".config/omarchy-spaces");
         fs::create_dir_all(&dir).unwrap();
@@ -855,6 +871,74 @@ fn tab_go_stays_inside_the_space() {
 
     let last = fs::read_to_string(env.state().join("last")).unwrap();
     assert!(last.starts_with("s1\t3\t"), "{last}");
+}
+
+#[test]
+fn go_and_tab_go_no_warp_toggle_cursor_no_warps() {
+    let env = Env::new();
+    env.add_window("s1:1");
+    env.add_window("s1:2");
+
+    // `space go --no-warp` evaluates with cursor.no_warps on, rather than a
+    // plain dispatch.
+    env.ok(&["go", "--no-warp", "s1"]);
+    assert_eq!(env.active(), "s1:1");
+    assert!(env.dispatched().is_empty());
+    let evals = env.evaluated();
+    assert_eq!(evals.len(), 1);
+    assert!(
+        evals[0].contains("cursor = { no_warps = true }"),
+        "{}",
+        evals[0]
+    );
+    assert!(
+        evals[0].contains(r#"hl.dsp.focus({ workspace = "name:s1:1" })"#),
+        "{}",
+        evals[0]
+    );
+    assert!(
+        evals[0].contains("cursor = { no_warps = no_warps }"),
+        "{}",
+        evals[0]
+    );
+
+    // `space tab go --no-warp <n>` and `<id>` both keep the pointer still.
+    env.ok(&["tab", "go", "--no-warp", "2"]);
+    assert_eq!(env.active(), "s1:2");
+    assert!(env.dispatched().is_empty());
+    let evals = env.evaluated();
+    assert_eq!(evals.len(), 1);
+    assert!(
+        evals[0].contains(r#"hl.dsp.focus({ workspace = "name:s1:2" })"#),
+        "{}",
+        evals[0]
+    );
+
+    env.ok(&["tab", "go", "--no-warp", "s1:1"]);
+    assert_eq!(env.active(), "s1:1");
+    assert!(env.dispatched().is_empty());
+    let evals = env.evaluated();
+    assert_eq!(evals.len(), 1);
+    assert!(
+        evals[0].contains(r#"hl.dsp.focus({ workspace = "name:s1:1" })"#),
+        "{}",
+        evals[0]
+    );
+
+    // Going to `home` without Omarchy falls back to the plain workspace,
+    // still without warping.
+    env.hypr.lock().unwrap().omarchy = false;
+    env.ok(&["go", "--no-warp", "home"]);
+    assert_eq!(env.active(), "1");
+    assert!(env.dispatched().is_empty());
+    let evals = env.evaluated();
+    assert_eq!(evals.len(), 2);
+    assert!(evals[0].contains("o.workspaces.focus(1)"), "{}", evals[0]);
+    assert!(
+        evals[1].contains(r#"hl.dsp.focus({ workspace = "1" })"#),
+        "{}",
+        evals[1]
+    );
 }
 
 #[test]
@@ -1988,6 +2072,37 @@ fn go_finds_spaces_by_id_or_by_what_they_are_called() {
 }
 
 #[test]
+fn go_nth_picks_spaces_in_sidebar_order() {
+    let env = Env::new();
+    env.add_terminal("s1:1", &env.dir("ren"));
+    env.add_terminal("s2:3", &env.dir("mail"));
+    env.set_active("1");
+
+    env.ok(&["go", "--nth", "2"]);
+    assert_eq!(env.active(), "s2:3");
+    env.ok(&["go", "--nth", "1"]);
+    assert_eq!(env.active(), "s1:1");
+    env.ok(&["go", "--nth", "0"]);
+    assert_eq!(env.active(), "1");
+
+    // Past the last space, nothing happens.
+    env.ok(&["go", "--nth", "9"]);
+    assert_eq!(env.active(), "1");
+
+    // `--no-warp` applies to `--nth` as well.
+    let _ = env.dispatched();
+    let _ = env.evaluated();
+    env.ok(&["go", "--nth", "1", "--no-warp"]);
+    assert_eq!(env.active(), "s1:1");
+    assert!(env.dispatched().is_empty());
+    assert_eq!(env.evaluated().len(), 1);
+
+    // `--nth` and a space name rule each other out, and one of them is required.
+    env.fails(&["go", "s1", "--nth", "1"]);
+    env.fails(&["go"]);
+}
+
+#[test]
 fn next_and_prev_move_down_and_up_the_spaces_wrapping_around() {
     let env = Env::new();
     env.add_terminal("s1:1", &env.dir("ren"));
@@ -2411,6 +2526,56 @@ fn ls_lists_spaces_with_counts() {
 
     env.ok(&["go", "home"]);
     assert!(env.ls_json()[1]["left_at"].as_u64().is_some_and(|t| t > 0));
+}
+
+#[test]
+fn ls_json_lists_the_space_each_monitor_shows() {
+    let env = Env::new();
+    env.add_window("s1:1");
+    env.add_window("s2:11");
+    env.set_active("s1:1");
+    env.plug_in("s2:11");
+
+    let list: Value = serde_json::from_str(&env.ok(&["ls", "--json"])).unwrap();
+    assert_eq!(
+        list["monitors"],
+        json!([
+            { "name": "eDP-1", "space": "s1" },
+            { "name": "DP-1", "space": "s2" },
+        ])
+    );
+}
+
+#[test]
+fn ls_marks_a_space_only_another_monitor_shows() {
+    let env = Env::new();
+    let (ren, notes) = (env.dir("Projects/ren"), env.dir("Projects/notes"));
+    env.add_terminal("s1:1", &ren);
+    env.add_terminal("s2:11", &notes);
+    env.set_active("s1:1");
+    env.plug_in("s2:11");
+
+    assert_eq!(
+        env.ok(&["ls"]),
+        "  home  home   0 windows\n\
+         * s1    ren    1 window     ~/Projects/ren\n\
+         · s2    notes  1 window     ~/Projects/notes\n"
+    );
+}
+
+#[test]
+fn ls_with_one_monitor_marks_only_the_active_space() {
+    let env = Env::new();
+    let ren = env.dir("Projects/ren");
+    env.add_window("1");
+    env.add_terminal("s1:1", &ren);
+    env.set_active("s1:1");
+
+    assert_eq!(
+        env.ok(&["ls"]),
+        "  home  home  1 window\n\
+         * s1    ren   1 window     ~/Projects/ren\n"
+    );
 }
 
 #[test]

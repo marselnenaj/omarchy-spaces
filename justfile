@@ -79,6 +79,10 @@ bump version:
     git tag v{{version}}
     git show --stat --oneline HEAD
 
+# Ask the Omarchy plugin marketplace to list main as it is on GitHub, once its version's release is out
+verify-marketplace:
+    scripts/verify-marketplace.sh
+
 # Make the icon picker's glyphs again, from a Nerd Fonts release's glyph names
 glyphs version="v3.4.0":
     mkdir -p target

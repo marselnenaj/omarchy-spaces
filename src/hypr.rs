@@ -275,6 +275,14 @@ impl Hypr {
             bail!("Hyprland refused `{expression}`: {reply}")
         }
     }
+
+    /// Runs a Lua dispatch expression with `cursor.no_warps` on, so the
+    /// pointer stays where it is: for a click, where the pointer jumping to
+    /// the window would be in the way.
+    pub fn dispatch_no_warp(&self, expression: &str) -> Result<()> {
+        self.eval(&without_warps(expression))
+            .with_context(|| format!("Hyprland refused `{expression}`"))
+    }
 }
 
 /// A Lua string literal.
@@ -319,6 +327,18 @@ pub fn name_is_free(workspaces: &[Workspace], name: &str) -> bool {
 /// it doesn't exist.
 pub fn focus_workspace(selector: &str) -> String {
     format!("hl.dsp.focus({{ workspace = {} }})", lua_string(selector))
+}
+
+/// Lua that dispatches `expression` with `cursor.no_warps` on, so the pointer
+/// stays where it is, and then puts it back as it was.
+fn without_warps(expression: &str) -> String {
+    format!(
+        "local no_warps = hl.get_config(\"cursor.no_warps\")\n\
+         hl.config({{ cursor = {{ no_warps = true }} }})\n\
+         local ok, err = pcall(function() hl.dispatch({expression}) end)\n\
+         hl.config({{ cursor = {{ no_warps = no_warps }} }})\n\
+         if not ok then error(err) end"
+    )
 }
 
 /// Move a window to a workspace by selector, and go along with it when
@@ -435,6 +455,17 @@ fn current_uid() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dispatches_without_warps_and_puts_them_back() {
+        let lua = without_warps(&focus_workspace("name:ren:1"));
+        assert!(lua.starts_with("local no_warps = hl.get_config(\"cursor.no_warps\")\n"));
+        assert!(lua.contains(
+            r#"pcall(function() hl.dispatch(hl.dsp.focus({ workspace = "name:ren:1" })) end)"#
+        ));
+        assert!(lua.contains("hl.config({ cursor = { no_warps = no_warps } })"));
+        assert!(lua.ends_with("if not ok then error(err) end"));
+    }
 
     #[test]
     fn builds_dispatch_expressions() {

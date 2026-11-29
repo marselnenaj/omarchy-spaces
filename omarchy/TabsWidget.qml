@@ -189,8 +189,9 @@ BarWidget {
     readonly property bool renameSelected: spacesApi.renaming !== "" && !!root.controller
       && root.controller.nameSelected && spacesApi.renameText !== ""
 
-    // A tab by its id, or its number.
-    function goToTab(target) { root.run(["space", "tab", "go", String(target)]) }
+    // A tab by its id, or its number. It's for a click, so the pointer stays
+    // where it is.
+    function goToTab(target) { root.run(["space", "tab", "go", "--no-warp", String(target)]) }
     function newTab() { root.run(["space", "tab", "new"]) }
     // Starts renaming a tab, by its id, or ("") the one you are on. Spaces
     // takes the keys: Enter keeps the name, Escape drops it.
@@ -303,7 +304,7 @@ BarWidget {
           : Array.isArray(root.tabsSettings.numerals) ? root.tabsSettings.numerals : null
         labels: root.tabsSettings.labels !== false
         newTab: root.tabsSettings.newTab !== false
-        onGoToTab: function(target) { root.run(["space", "tab", "go", target]) }
+        onGoToTab: function(target) { spacesApi.goToTab(target) }
         onNewTabRequested: root.run(["space", "tab", "new"])
         onTabMenuRequested: function(id, x, y) { root.openTabMenu(id, x, y) }
         onReorderRequested: function(id, pos) { root.run(["space", "tab", "reorder", id, String(pos)]) }

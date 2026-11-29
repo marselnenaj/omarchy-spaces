@@ -19,6 +19,8 @@ space current                # the space a command run here acts on
 
 A space left out is the one the command is run from (see [Where a command acts](#where-a-command-acts)).
 
+`space go` takes `--no-warp` to leave the pointer where it is, rather than move it to the window you land on, as Omarchy has Hyprland do. The sidebar uses it so clicking from space to space doesn't take the pointer away.
+
 `space new` takes `--name <name>` to name the space right away, `--silent` to open it without going there, `--json` to print its id, and `-- <cmd...>` to run a command in its terminal (returning to your shell when it exits).
 
 ## Tabs
@@ -37,6 +39,8 @@ space tab send [tab] <space|next|prev>  # a tab to another space
 A tab left out is the one the command is run from.
 
 `space tab new` takes `-s <space>` to open it in another space, `--dir <dir>` to open its terminal there, and `--name`, `--silent`, `--json` and `-- <cmd...>` as `space new` does.
+
+`space tab go` takes `--no-warp` as `space go` does, which the bar uses when clicking tabs.
 
 ## Windows
 
@@ -97,8 +101,9 @@ A terminal that Spaces opens has `SPACE_ID` set to its space, for when there's n
 
 ## JSON for scripts
 
-`space ls --json` prints `{ version, spaces }`:
+`space ls --json` prints `{ version, monitors, spaces }`:
 
+- `monitors` lists each monitor and the space it shows (`{ name, space }`), or `null` when Hyprland can't be reached.
 - A space has its `tabs`, each with its `id`, for commands, and its `slot`, the number it shows on its `monitor` (`null` for none). It has its `meta` too.
 - A terminal's `tab` is its tab's id.
 - `status` is `working`, `waiting` or `null`. Only `space watch`, which follows agents, can tell that one is done, so `space events` says so but `space ls` can't.

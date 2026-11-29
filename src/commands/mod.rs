@@ -252,12 +252,24 @@ pub(super) fn moved<T: PartialEq>(mut order: Vec<T>, item: T, index: usize) -> V
 /// Focuses a space's tab. In `home`, that is Omarchy's own workspace on the
 /// focused monitor, or the plain workspace outside Omarchy.
 pub(super) fn focus(hypr: &Hypr, space: &str, key: u8) -> Result<()> {
+    focus_with(hypr, space, key, false)
+}
+
+/// Like `focus`, leaving the pointer where it is when `no_warp`.
+pub(super) fn focus_with(hypr: &Hypr, space: &str, key: u8, no_warp: bool) -> Result<()> {
+    let dispatch = |expression: &str| {
+        if no_warp {
+            hypr.dispatch_no_warp(expression)
+        } else {
+            hypr.dispatch(expression)
+        }
+    };
     if space == HOME {
-        hypr.dispatch(&format!("o.workspaces.focus({})", name::slot_of(key)))
-            .or_else(|_| hypr.dispatch(&hypr::focus_workspace(&key.to_string())))
+        dispatch(&format!("o.workspaces.focus({})", name::slot_of(key)))
+            .or_else(|_| dispatch(&hypr::focus_workspace(&key.to_string())))
     } else {
         let selector = selector(&hypr.workspaces()?, space, key);
-        hypr.dispatch(&hypr::focus_workspace(&selector))
+        dispatch(&hypr::focus_workspace(&selector))
     }
 }
 

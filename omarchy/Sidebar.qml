@@ -65,6 +65,8 @@ Item {
   property bool headerOnBar: false
 
   property int customWidth: 0
+  // Whether the rail names the space under the pointer (`sidebar.tooltips`).
+  property bool tooltips: true
   readonly property int panelWidth: root.customWidth > 0 ? Math.max(root.railWidth, Style.space(root.customWidth)) : Style.space(200)
 
   // The rail's geometry, from which the list's follows (SidebarList.qml).
@@ -301,7 +303,9 @@ Item {
     if (index >= 0 && index < root.shownRows.length) root.picked = root.shownRows[index].id
   }
 
-  function activate(index) {
+  // `noWarp` leaves the pointer where it is, rather than have it jump to the
+  // window you land on, so clicking from space to space keeps it on the sidebar.
+  function activate(index, noWarp) {
     if (root.searching && root.shownRows.length === 0 && !(root.watch && root.watch.ready)) {
       root.pending = true
       return
@@ -311,7 +315,11 @@ Item {
     if (root.controller) root.controller.closeMenu()
     root.endSearch()
     // It says why in a notification if it can't.
-    Quickshell.execDetached(["space", "go", row.id])
+    Quickshell.execDetached(noWarp ? ["space", "go", "--no-warp", row.id] : ["space", "go", row.id])
+  }
+
+  function click(index) {
+    root.activate(index, true)
   }
 
   // Moves the space at `from` in the list to `to`, where a drag dropped it.
@@ -396,14 +404,23 @@ Item {
 
   // On each screen, a one-pixel-wide panel on a top layer, drawing nothing
   // and taking no clicks, that reserves the sidebar's width, the rail's or the
-  // whole of it, which makes Hyprland move the windows. The shell makes the
-  // bar first, so this reserves room below a top bar and the bar never moves.
+  // whole of it, which makes Hyprland move the windows. Hyprland reserves room
+  // for surfaces in the order they were mapped, and the shell makes the bar
+  // first, so this reserves room below a top bar and the bar never moves.
+  //
+  // When a screen moves in the layout (a scale change or undocking can do
+  // that), the shell remaps its bar and dock 250ms later (Omarchy's
+  // ScreenMoveRemap), which puts them after this panel: it would then reserve
+  // the whole height and push the bar aside. So it remaps too, after them.
   Variants {
     model: Quickshell.screens
 
     PanelWindow {
+      id: room
       required property var modelData
       readonly property bool expanded: root.opened && !!root.screen && root.screen.name === modelData.name
+      property bool remapping: false
+      visible: !remapping
       screen: modelData
       anchors { left: true; top: true; bottom: true }
       implicitWidth: 1
@@ -414,6 +431,24 @@ Item {
       WlrLayershell.namespace: "omarchy-spaces-sidebar-room"
       WlrLayershell.layer: WlrLayer.Top
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+      // Settles longer than the shell's 200ms, so it remaps after the bar.
+      Timer {
+        id: remapSettle
+        interval: 400
+        onTriggered: room.remapping = true
+      }
+      // Unmapped for a beat, so Hyprland doesn't coalesce the two.
+      Timer {
+        interval: 50
+        running: room.remapping
+        onTriggered: room.remapping = false
+      }
+      Connections {
+        target: room.modelData
+        function onXChanged() { remapSettle.restart() }
+        function onYChanged() { remapSettle.restart() }
+      }
     }
   }
 }

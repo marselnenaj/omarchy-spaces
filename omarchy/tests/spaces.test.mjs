@@ -347,14 +347,17 @@ test("reads the sidebar's settings and space widgets from barConfig", () => {
       { id: "io.github.someone.pr", settings: {} },
       { id: "", settings: { source: "~/Widget.qml", compact: true } },
     ],
+    tooltips: true,
     misplaced: false,
   })
   assert.deepEqual(sidebarSlot(pluginSettings({ layout: { left: ["com.t4t5.spaces"] } }, "com.t4t5.spaces"), "com.t4t5.spaces"),
-    { width: 0, widgets: [], misplaced: false })
+    { width: 0, widgets: [], tooltips: true, misplaced: false })
   assert.deepEqual(sidebarSlot({ sidebar: { space: { widgets: "space-git" } } }).widgets, [], "widgets is a list")
   assert.equal(sidebarSlot({ sidebar: "io.github.someone.sidebar" }).misplaced, true)
   assert.equal(sidebarSlot({ sidebar: { source: "~/Sidebar.qml" } }).misplaced, true)
   assert.equal(sidebarSlot({ sidebar: { width: -10 } }).width, 0)
+  assert.equal(sidebarSlot({ sidebar: { tooltips: false } }).tooltips, false)
+  assert.equal(sidebarSlot({ sidebar: { tooltips: "no" } }).tooltips, true, "only false turns them off")
 })
 
 test("shares a line between a space's widgets", () => {

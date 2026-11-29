@@ -1,6 +1,7 @@
 //! Space-level commands: `new`, `go`, `next`/`prev`, `rename`, `icon`,
 //! `reorder`, `close`, and `ls`.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -8,7 +9,7 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 
 use super::{
-    focus, forget, fresh_space, moved, open_terminal_then, remember, resolve_dir, take_turn,
+    focus_with, forget, fresh_space, moved, open_terminal_then, remember, resolve_dir, take_turn,
     target_space,
 };
 use crate::context;
@@ -167,22 +168,23 @@ pub fn current(json: bool) -> Result<()> {
     Ok(())
 }
 
-/// `space go <space>`: the space's last-focused workspace, or its first.
-pub fn go(target: String) -> Result<()> {
+/// `space go <space>`: the space's last-focused workspace, or its first,
+/// leaving the pointer where it is when `no_warp`.
+pub fn go(target: String, no_warp: bool) -> Result<()> {
     let hypr = Hypr::from_env()?;
     let (rows, _) = live::load_rows(Some(&hypr))?;
     let id = live::resolve(&rows, &target)?;
-    switch(&hypr, &id)
+    switch_with(&hypr, &id, no_warp)
 }
 
 /// `space go --nth N`: the space N places down the sidebar, `home` being 0,
 /// where you left it. Past the last one, nothing happens, so a key for each
 /// place does nothing until there's a space there.
-pub fn go_nth(n: usize) -> Result<()> {
+pub fn go_nth(n: usize, no_warp: bool) -> Result<()> {
     let hypr = Hypr::from_env()?;
     let (rows, _) = live::load_rows(Some(&hypr))?;
     match rows.get(n) {
-        Some(row) => switch(&hypr, &row.id),
+        Some(row) => switch_with(&hypr, &row.id, no_warp),
         None => Ok(()),
     }
 }
@@ -216,6 +218,10 @@ pub(super) fn neighbour(rows: &[Row], forward: bool) -> Option<String> {
 /// workspace. Remembered first, so that whoever is told of the switch
 /// (`watch.rs`) already finds what you left.
 pub(super) fn switch(hypr: &Hypr, target: &str) -> Result<()> {
+    switch_with(hypr, target, false)
+}
+
+fn switch_with(hypr: &Hypr, target: &str, no_warp: bool) -> Result<()> {
     let active = hypr.active_workspace()?;
     let here = name::locate(active.id, &active.name);
     if here.space() == target {
@@ -227,7 +233,7 @@ pub(super) fn switch(hypr: &Hypr, target: &str) -> Result<()> {
     if let Some(left_at) = here.key() {
         remember(here.space(), left_at);
     }
-    focus(hypr, target, key)
+    focus_with(hypr, target, key, no_warp)
 }
 
 /// A space's workspaces on a monitor.
@@ -513,12 +519,24 @@ pub fn ls(json: bool) -> Result<()> {
         serde_json::to_writer_pretty(&mut out, &list::list(&rows, hyprland))?;
         writeln!(out)?;
     } else {
-        write!(out, "{}", format_rows(&rows))?;
+        let screens = live
+            .as_ref()
+            .map(|(snapshot, _)| snapshot.screens.as_slice());
+        write!(out, "{}", format_rows(&rows, screens))?;
     }
     Ok(())
 }
 
-fn format_rows(rows: &[Row]) -> String {
+fn format_rows(rows: &[Row], screens: Option<&[live::Screen]>) -> String {
+    // A space is marked `*` for the one you are on, and `·` for a space only
+    // another monitor shows, so every space some monitor is on is marked.
+    // With one monitor, or all in the same space, nothing but the `*` shows.
+    let elsewhere: BTreeSet<&str> = screens
+        .into_iter()
+        .flatten()
+        .filter(|screen| !screen.focused)
+        .map(|screen| screen.shows.space())
+        .collect();
     let id_width = rows.iter().map(|r| r.id.len()).max().unwrap_or(0);
     let width = rows
         .iter()
@@ -527,7 +545,13 @@ fn format_rows(rows: &[Row]) -> String {
         .unwrap_or(0);
     let mut out = String::new();
     for row in rows {
-        let marker = if row.active { '*' } else { ' ' };
+        let marker = if row.active {
+            '*'
+        } else if elsewhere.contains(row.id.as_str()) {
+            '·'
+        } else {
+            ' '
+        };
         let windows = match row.windows {
             Some(1) => "1 window".to_string(),
             Some(n) => format!("{n} windows"),
