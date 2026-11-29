@@ -455,6 +455,18 @@ export function gapLeft(text) {
   return Math.max(0, left)
 }
 
+// Hyprland's window border width from `hyprctl getoption general:border_size
+// -j`, or null if it can't be read.
+export function borderSize(text) {
+  let data
+  try {
+    data = JSON.parse(String(text || ""))
+  } catch (e) {
+    return null
+  }
+  return data && typeof data.int === "number" ? Math.max(0, data.int) : null
+}
+
 // A space's badge: two letters for its name, as T3 Code marks its projects.
 // The first letter, then the first digit after it in the first word, or the
 // last word's first letter, or the first word's last letter: `rencal` is RL,
